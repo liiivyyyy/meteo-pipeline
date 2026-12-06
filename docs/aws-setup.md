@@ -334,6 +334,11 @@ O a mano en `Settings → Secrets and variables → Actions`:
 Y en `Settings → Environments → production → Required reviewers`, añádete a ti
 mismo. Sin eso, el job de deploy no se detiene a esperar aprobación.
 
+Para que **CI bloquee el merge**, crea una regla de protección de `main` en
+`Settings → Branches` y marca el check `ruff + gitleaks + pytest` como
+obligatorio. El workflow solo publica el resultado; la regla es lo que impide
+fusionar en rojo.
+
 ---
 
 ## 4. Primera ejecución y verificación

@@ -40,6 +40,15 @@ jobs:
       - name: Instalar dependencias
         run: pip install -r requirements.txt
 
+      - name: Comprobar configuración
+        env:
+          SNAPSHOT_BUCKET: ${{ vars.SNAPSHOT_BUCKET }}
+        run: |
+          test -n "$SNAPSHOT_BUCKET" || {
+            echo "::error::Falta la variable de repositorio SNAPSHOT_BUCKET"
+            exit 1
+          }
+
       - name: Levantar PostgreSQL y aplicar esquema
         run: ./scripts/local_up.sh
 

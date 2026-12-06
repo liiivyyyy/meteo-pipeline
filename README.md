@@ -236,6 +236,22 @@ Sin `AWS_SECRET_ACCESS_KEY`: los workflows piden un token OIDC y lo canjean por
 credenciales efímeras. Ver
 [`adr/002-oidc-en-vez-de-claves.md`](adr/002-oidc-en-vez-de-claves.md).
 
+### Bloquear el merge si CI falla
+
+`ci.yml` por sí solo no impide fusionar: hay que marcar el job como *required
+status check* en GitHub.
+
+`Settings → Branches → Add branch protection rule` (o edita la regla de `main`):
+
+- **Require a pull request before merging.**
+- **Require status checks to pass before merging** → busca y selecciona
+  `ruff + gitleaks + pytest` (es el `name` del job de `ci.yml`).
+- **Require branches to be up to date before merging** (opcional pero
+  recomendable).
+
+Con eso, un PR con `ruff`, `gitleaks` o `pytest` en rojo no se puede fusionar
+a `main`.
+
 ### Secretos y variables
 
 | Tipo | Nombre | Uso |
