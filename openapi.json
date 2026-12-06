@@ -1,0 +1,333 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "meteo-pipeline API",
+    "description": "API de solo lectura sobre el snapshot diario de predicciones. Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/municipios": {
+      "get": {
+        "tags": [
+          "meteo"
+        ],
+        "summary": "Municipios",
+        "description": "Lista los municipios cargados en el último snapshot.",
+        "operationId": "municipios_municipios_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MunicipiosResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prediccion/{municipio_id}": {
+      "get": {
+        "tags": [
+          "meteo"
+        ],
+        "summary": "Prediccion",
+        "description": "Predicción de los próximos 7 días para un municipio.",
+        "operationId": "prediccion_prediccion__municipio_id__get",
+        "parameters": [
+          {
+            "name": "municipio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Municipio Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrediccionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Municipio no encontrado en el snapshot"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DiaOut": {
+        "properties": {
+          "fecha": {
+            "type": "string",
+            "format": "date",
+            "title": "Fecha"
+          },
+          "temp_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Max"
+          },
+          "temp_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Min"
+          },
+          "prob_precipitacion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prob Precipitacion"
+          },
+          "humedad_media": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humedad Media"
+          },
+          "viento_kmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viento Kmh"
+          },
+          "descripcion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descripcion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fecha",
+          "temp_max",
+          "temp_min",
+          "prob_precipitacion",
+          "humedad_media",
+          "viento_kmh",
+          "descripcion"
+        ],
+        "title": "DiaOut"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Municipio": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^\\d{5}$",
+            "title": "Id",
+            "description": "Código INE de 5 dígitos"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Nombre"
+          },
+          "provincia": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Provincia"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "nombre",
+          "provincia"
+        ],
+        "title": "Municipio",
+        "description": "Municipio soportado por el pipeline (código INE de 5 dígitos)."
+      },
+      "MunicipiosResponse": {
+        "properties": {
+          "generado_en": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generado En"
+          },
+          "fuente": {
+            "type": "string",
+            "title": "Fuente"
+          },
+          "municipios": {
+            "items": {
+              "$ref": "#/components/schemas/Municipio"
+            },
+            "type": "array",
+            "title": "Municipios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generado_en",
+          "fuente",
+          "municipios"
+        ],
+        "title": "MunicipiosResponse"
+      },
+      "PrediccionResponse": {
+        "properties": {
+          "generado_en": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generado En"
+          },
+          "fuente": {
+            "type": "string",
+            "title": "Fuente"
+          },
+          "municipio": {
+            "$ref": "#/components/schemas/Municipio"
+          },
+          "dias": {
+            "items": {
+              "$ref": "#/components/schemas/DiaOut"
+            },
+            "type": "array",
+            "title": "Dias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generado_en",
+          "fuente",
+          "municipio",
+          "dias"
+        ],
+        "title": "PrediccionResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}
