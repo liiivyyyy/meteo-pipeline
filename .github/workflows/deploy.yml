@@ -1,0 +1,79 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/api/**"
+      - "src/models.py"
+      - "src/settings.py"
+      - "src/storage.py"
+      - "requirements-lambda.txt"
+      - "scripts/build_lambda.sh"
+      - "scripts/make_zip.py"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC contra AWS, sin AWS_SECRET_ACCESS_KEY
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Desplegar Lambda
+    runs-on: ubuntu-latest
+    environment:
+      name: production # configurar "Required reviewers" en GitHub
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-lambda.txt
+
+      - name: Empaquetar Lambda
+        run: ./scripts/build_lambda.sh
+
+      - name: Credenciales AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: meteo-deploy-${{ github.run_id }}
+
+      - name: Actualizar código
+        env:
+          LAMBDA_NAME: ${{ vars.LAMBDA_NAME }}
+        run: |
+          aws lambda update-function-code \
+            --function-name "$LAMBDA_NAME" \
+            --zip-file fileb://build/lambda.zip
+          aws lambda wait function-updated --function-name "$LAMBDA_NAME"
+
+      - name: Publicar versión
+        id: publish
+        env:
+          LAMBDA_NAME: ${{ vars.LAMBDA_NAME }}
+        run: |
+          VERSION="$(aws lambda publish-version \
+            --function-name "$LAMBDA_NAME" \
+            --query Version --output text)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Resumen
+        run: |
+          {
+            echo "### Deploy completado"
+            echo ""
+            echo "- Función: \`${{ vars.LAMBDA_NAME }}\`"
+            echo "- Versión publicada: \`${{ steps.publish.outputs.version }}\`"
+            echo "- Commit: \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
