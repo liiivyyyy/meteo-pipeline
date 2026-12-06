@@ -1,0 +1,5 @@
+# Dependencias empaquetadas en el ZIP de la Lambda.
+# boto3 no se incluye: el runtime de Python 3.12 de AWS ya lo trae.
+fastapi>=0.115,<1
+mangum>=0.19,<1
+pydantic>=2.9,<3

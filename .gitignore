@@ -1,0 +1,24 @@
+# Entornos virtuales y cachés
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Artefactos locales
+build/
+dist/
+var/
+snapshots/
+reports/
+*.zip
+
+# Configuración y secretos locales
+.env
+scripts/aws.env
+scripts/aws.outputs.env
+
+# Editores / sistema
+.idea/
+.vscode/
+.DS_Store
