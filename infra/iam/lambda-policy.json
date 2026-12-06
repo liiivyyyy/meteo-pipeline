@@ -1,0 +1,34 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadSnapshotsPrefix",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": "arn:aws:s3:::__BUCKET__/snapshots/*"
+    },
+    {
+      "Sid": "ListOnlySnapshotsPrefix",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::__BUCKET__",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": ["snapshots/", "snapshots/*"]
+        }
+      }
+    },
+    {
+      "Sid": "ReadAemetKey",
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter"],
+      "Resource": "__SSM_PARAM_ARN__"
+    },
+    {
+      "Sid": "WriteOwnCloudWatchLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "__LOG_GROUP_STREAM_ARN__"
+    }
+  ]
+}

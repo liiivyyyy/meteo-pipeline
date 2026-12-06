@@ -1,0 +1,9 @@
+{
+  "BudgetName": "__BUDGET_NAME__",
+  "BudgetLimit": {
+    "Amount": "__BUDGET_AMOUNT__",
+    "Unit": "USD"
+  },
+  "TimeUnit": "MONTHLY",
+  "BudgetType": "COST"
+}
