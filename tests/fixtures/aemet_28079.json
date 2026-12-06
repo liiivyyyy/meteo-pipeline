@@ -1,0 +1,74 @@
+[
+  {
+    "id": "28079",
+    "nombre": "Madrid",
+    "provincia": "Madrid",
+    "elaborado": "2026-12-06T05:00:00",
+    "prediccion": {
+      "dia": [
+        {
+          "fecha": "2026-12-06",
+          "probPrecipitacion": [
+            { "value": 0, "periodo": "00-06" },
+            { "value": 40, "periodo": "06-12" },
+            { "value": 20, "periodo": "12-18" }
+          ],
+          "estadoCielo": [
+            { "value": "11", "periodo": "00-06", "descripcion": "Poco nuboso" },
+            { "value": "12", "periodo": "12-18", "descripcion": "Nuboso" }
+          ],
+          "viento": [
+            { "direccion": "SO", "velocidad": 10, "periodo": "00-06" },
+            { "direccion": "O", "velocidad": 15, "periodo": "12-18" }
+          ],
+          "temperatura": { "maxima": 12, "minima": 4 },
+          "humedadRelativa": {
+            "maxima": 80,
+            "minima": 30,
+            "dato": [
+              { "hora": 0, "valor": 60 },
+              { "hora": 12, "valor": 50 }
+            ]
+          },
+          "uvMax": 2
+        },
+        {
+          "fecha": "2026-12-07",
+          "probPrecipitacion": [{ "value": 10, "periodo": "00-24" }],
+          "estadoCielo": [
+            { "value": "11", "periodo": "12-18", "descripcion": "Despejado" }
+          ],
+          "viento": [{ "direccion": "N", "velocidad": 20, "periodo": "00-24" }],
+          "temperatura": { "maxima": 13.5, "minima": 5.2 },
+          "humedadRelativa": {
+            "maxima": 70,
+            "minima": 50,
+            "dato": [
+              { "hora": 0, "valor": 60 },
+              { "hora": 12, "valor": 60 }
+            ]
+          },
+          "uvMax": 2
+        },
+        {
+          "fecha": "2026-12-08",
+          "probPrecipitacion": [{ "value": 80, "periodo": "00-24" }],
+          "estadoCielo": [
+            { "value": "23", "periodo": "12-18", "descripcion": "Lluvia" }
+          ],
+          "viento": [{ "direccion": "S", "velocidad": 30, "periodo": "00-24" }],
+          "temperatura": { "maxima": 11, "minima": 3 },
+          "humedadRelativa": {
+            "maxima": 90,
+            "minima": 60,
+            "dato": [
+              { "hora": 0, "valor": 80 },
+              { "hora": 12, "valor": 70 }
+            ]
+          },
+          "uvMax": 1
+        }
+      ]
+    }
+  }
+]
