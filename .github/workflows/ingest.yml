@@ -1,0 +1,80 @@
+name: ingest
+
+on:
+  schedule:
+    # 06:00 UTC = 07:00 en Madrid (invierno). GitHub puede retrasarlo unos minutos.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Fuente de datos (auto = AEMET si hay clave, si no Open-Meteo)"
+        required: false
+        default: "auto"
+        type: choice
+        options: ["auto", "aemet", "open-meteo"]
+
+permissions:
+  contents: read
+  id-token: write # OIDC contra AWS, sin claves de larga duración
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    name: Ingesta diaria
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Levantar PostgreSQL y aplicar esquema
+        run: ./scripts/local_up.sh
+
+      - name: Credenciales AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_INGEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: meteo-ingest-${{ github.run_id }}
+
+      - name: Ingesta + snapshot en S3
+        env:
+          DATABASE_URL: postgresql://meteo:meteo@localhost:5432/meteo
+          DATA_SOURCE: ${{ inputs.source || vars.DATA_SOURCE || 'auto' }}
+          AEMET_API_KEY: ${{ secrets.AEMET_API_KEY }}
+          SNAPSHOT_BUCKET: ${{ vars.SNAPSHOT_BUCKET }}
+          SNAPSHOT_PREFIX: ${{ vars.SNAPSHOT_PREFIX }}
+          AEMET_PARAM_NAME: ""
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: python -m src.ingest
+
+      - name: Resumen del job
+        if: always()
+        run: |
+          if ls reports/*.md >/dev/null 2>&1; then
+            cat reports/*.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Subir artefactos (snapshot e informe)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meteo-${{ github.run_number }}
+          path: |
+            reports/
+            snapshots/
+          if-no-files-found: ignore
+          retention-days: 7
