@@ -166,3 +166,5 @@ aws iam get-role-policy --role-name meteo-pipeline-lambda \
 | Coste | capa gratuita | 0 |
 
 La lógica de datos (ingesta, PostgreSQL, snapshot, contrato JSON) es idéntica.
+El handler mínimo no sirve Swagger (`/docs`) ni `/openapi.json`; para eso está
+la app FastAPI en local (`make api`) y en AWS real.
