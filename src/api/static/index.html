@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Meteo Pipeline · Panel</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛅</text></svg>">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f7fb;
+      --bg-grad:
+        radial-gradient(1100px 520px at 8% -12%, #dbeafe 0%, transparent 60%),
+        radial-gradient(900px 480px at 108% 8%, #f3e8ff 0%, transparent 55%);
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-2: #7c3aed;
+      --accent-soft: #eff6ff;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 14px 34px -16px rgba(15, 23, 42, .22);
+      --radius: 18px;
+    }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b1120;
+      --bg-grad:
+        radial-gradient(1100px 520px at 8% -12%, #1e3a8a 0%, transparent 60%),
+        radial-gradient(900px 480px at 108% 8%, #4c1d95 0%, transparent 55%);
+      --surface: #111827;
+      --surface-2: #0f172a;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --border: #1f2937;
+      --accent: #60a5fa;
+      --accent-2: #a78bfa;
+      --accent-soft: #172554;
+      --danger: #fecaca;
+      --danger-soft: #450a0a;
+      --danger-border: #7f1d1d;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 20px 44px -20px rgba(0, 0, 0, .75);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      min-height: 100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg-grad), var(--bg);
+      background-attachment: fixed;
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+
+    .top, main, footer { max-width: 1180px; margin: 0 auto; }
+    .top {
+      padding: 28px 20px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 52px; height: 52px;
+      display: grid; place-items: center;
+      font-size: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    h1 { margin: 0; font-size: 1.45rem; letter-spacing: -.02em; }
+    .brand p { margin: 2px 0 0; color: var(--muted); font-size: .88rem; }
+    .meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+      color: var(--accent);
+      font-size: .78rem;
+      font-weight: 700;
+      letter-spacing: .01em;
+    }
+    .muted { color: var(--muted); }
+    .icon-btn {
+      width: 38px; height: 38px;
+      display: grid; place-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      color: var(--text);
+      font: inherit;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: border-color .15s ease, transform .15s ease;
+    }
+    .icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+
+    main { padding: 10px 20px 64px; }
+    .search {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .search > label { display: block; font-size: .88rem; font-weight: 700; }
+    .search-box {
+      display: flex; align-items: center; gap: 10px;
+      margin-top: 8px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .search-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+    }
+    .search-box svg { flex: none; color: var(--muted); }
+    #buscar {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      outline: none;
+    }
+    #buscar::placeholder { color: var(--muted); }
+    #contador { flex: none; font-size: .78rem; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text);
+      font: inherit;
+      font-size: .88rem;
+      cursor: pointer;
+      transition: border-color .15s ease, transform .15s ease, background .15s ease;
+    }
+    .chip:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .chip.is-added {
+      background: var(--accent-soft);
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    }
+    .chip-name { font-weight: 700; }
+    .chip-meta { color: var(--muted); font-size: .76rem; }
+    .chip-action { color: var(--accent); font-weight: 800; margin-left: 2px; }
+
+    .banner {
+      margin: 14px 0 0;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--danger-soft);
+      border: 1px solid var(--danger-border);
+      color: var(--danger);
+      font-size: .9rem;
+    }
+
+    .section-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 12px;
+      margin: 28px 0 12px;
+    }
+    .section-head h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.01em; }
+    .link-btn {
+      background: none; border: 0; padding: 0;
+      color: var(--muted);
+      font: inherit; font-size: .85rem;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .link-btn:hover { color: var(--accent); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+      animation: rise .35s ease both;
+      min-width: 0;
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card { animation: none; }
+      .chip, .icon-btn { transition: none; }
+    }
+    .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .card h2 { margin: 0; font-size: 1.16rem; letter-spacing: -.01em; }
+    .card-head p { margin: 2px 0 0; font-size: .8rem; }
+    .remove { width: 32px; height: 32px; flex: none; font-size: 1.15rem; line-height: 1; }
+
+    .today {
+      display: flex; align-items: center; gap: 16px;
+      margin: 15px 0;
+      padding: 14px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent-soft), transparent 75%);
+      border: 1px solid var(--border);
+    }
+    .today-temp strong { font-size: 2rem; letter-spacing: -.04em; }
+    .today-temp .min { color: var(--muted); font-size: 1.05rem; margin-left: 6px; }
+    .today-desc { font-weight: 700; }
+    .today-meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 3px; color: var(--muted); font-size: .82rem; }
+
+    table.days { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    .days th {
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-size: .68rem;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      text-align: left;
+    }
+    .days td { padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    .days tr:last-child td { border-bottom: 0; }
+    .days .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .days .dia { white-space: nowrap; }
+    .days .ico { margin-right: 6px; }
+    .days tr.is-today { background: var(--accent-soft); }
+    .days tr.is-today td:first-child { border-radius: 8px 0 0 8px; }
+    .days tr.is-today td:last-child { border-radius: 0 8px 8px 0; }
+    .badge {
+      display: inline-block;
+      margin-right: 6px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      font-size: .62rem;
+      font-weight: 800;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      vertical-align: 1px;
+    }
+
+    .empty {
+      grid-column: 1 / -1;
+      padding: 52px 22px;
+      text-align: center;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+    .empty-icon { font-size: 2.4rem; }
+    .empty h3 { margin: 8px 0 4px; }
+    .empty p { margin: 0; }
+    .error-text { color: var(--danger); font-size: .82rem; word-break: break-word; }
+
+    footer {
+      padding: 0 20px 44px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: .8rem;
+    }
+    footer a { color: var(--accent); }
+    @media (max-width: 520px) {
+      .top { padding-top: 20px; }
+      .meta { width: 100%; justify-content: space-between; }
+      .grid { grid-template-columns: 1fr; }
+      .today { gap: 12px; }
+      .days { font-size: .76rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">⛅</div>
+      <div>
+        <h1>Meteo Pipeline</h1>
+        <p>Predicciones de los próximos 7 días</p>
+      </div>
+    </div>
+    <div class="meta">
+      <span id="fuente" class="pill">Fuente: —</span>
+      <span id="generado" class="muted">Cargando…</span>
+      <button id="tema" class="icon-btn" type="button" aria-label="Cambiar tema">🌙</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="search" aria-labelledby="buscar-label">
+      <label id="buscar-label" for="buscar">Buscar municipio</label>
+      <div class="search-box">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <input id="buscar" type="search" placeholder="Madrid, Barcelona, 28079…" autocomplete="off" spellcheck="false">
+        <span id="contador" class="muted"></span>
+      </div>
+      <div id="resultados" class="chips" role="list" aria-label="Resultados de búsqueda"></div>
+    </section>
+
+    <div id="aviso" class="banner" role="alert" hidden></div>
+
+    <section aria-labelledby="vista-label">
+      <div class="section-head">
+        <h2 id="vista-label">Tu vista</h2>
+        <button id="vaciar" class="link-btn" type="button">Vaciar</button>
+      </div>
+      <div id="tarjetas" class="grid"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Datos: AEMET OpenData · alternativa Open-Meteo</span>
+    <span>API JSON: <a id="json-link" href="municipios">/municipios</a> · <a id="docs-link" href="docs">Swagger</a></span>
+  </footer>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const API_BASE = location.pathname.endsWith("/")
+        ? location.pathname
+        : location.pathname + "/";
+      const STORAGE_SELECTED = "meteo.selected";
+      const STORAGE_THEME = "meteo.theme";
+      const HOY = new Date().toISOString().slice(0, 10);
+
+      const state = {
+        municipios: [],
+        selected: new Set(),
+        cache: new Map(),
+        fuente: null,
+        generado: null,
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const input = $("buscar");
+      const resultados = $("resultados");
+      const contador = $("contador");
+      const tarjetas = $("tarjetas");
+      const aviso = $("aviso");
+      const fuente = $("fuente");
+      const generado = $("generado");
+      const temaBtn = $("tema");
+      const vaciar = $("vaciar");
+      const jsonLink = $("json-link");
+      const docsLink = $("docs-link");
+
+      const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
+      const fechaFmt = new Intl.DateTimeFormat("es-ES", {
+        weekday: "short", day: "numeric", month: "short",
+      });
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+      }
+
+      function normalizar(value) {
+        return String(value || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .trim();
+      }
+
+      function temp(value) {
+        return value === null || value === undefined ? "—" : nf.format(value) + "°";
+      }
+      function pct(value) {
+        return value === null || value === undefined ? "—" : value + "%";
+      }
+      function viento(value) {
+        return value === null || value === undefined ? "—" : nf.format(value) + " km/h";
+      }
+      function fechaCorta(iso) {
+        if (!iso) return "—";
+        return fechaFmt.format(new Date(iso + "T00:00:00"));
+      }
+
+      function icono(descripcion) {
+        const d = normalizar(descripcion);
+        if (d.includes("tormenta")) return "⛈️";
+        if (d.includes("nieve")) return "❄️";
+        if (d.includes("lluvia") || d.includes("chubasco")) return "🌧️";
+        if (d.includes("niebla") || d.includes("bruma")) return "🌫️";
+        if (d.includes("cubierto") || d.includes("nuboso") || d.includes("nubes")) return "☁️";
+        if (d.includes("despejado") || d.includes("sol")) return "☀️";
+        return "🌤️";
+      }
+
+      async function fetchJSON(path) {
+        const response = await fetch(API_BASE + path, { headers: { Accept: "application/json" } });
+        if (!response.ok) {
+          let detail = response.statusText || ("HTTP " + response.status);
+          try {
+            const body = await response.json();
+            if (body && body.detail) detail = body.detail;
+          } catch (_) { /* respuesta sin JSON */ }
+          throw new Error(detail);
+        }
+        return response.json();
+      }
+
+      function mostrarAviso(mensaje) {
+        aviso.textContent = mensaje;
+        aviso.hidden = false;
+      }
+      function ocultarAviso() {
+        aviso.hidden = true;
+        aviso.textContent = "";
+      }
+
+      function guardarSeleccion() {
+        try {
+          localStorage.setItem(STORAGE_SELECTED, JSON.stringify([...state.selected]));
+        } catch (_) { /* almacenamiento no disponible */ }
+      }
+      function leerSeleccion() {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_SELECTED) || "[]");
+          return Array.isArray(raw) ? raw : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function aplicarTema() {
+        let stored = null;
+        try { stored = localStorage.getItem(STORAGE_THEME); } catch (_) { /* ignorar */ }
+        const oscuro = stored
+          ? stored === "dark"
+          : window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = oscuro ? "dark" : "light";
+        temaBtn.textContent = oscuro ? "☀️" : "🌙";
+        temaBtn.setAttribute("aria-label", oscuro ? "Cambiar a tema claro" : "Cambiar a tema oscuro");
+      }
+      function alternarTema() {
+        const oscuro = document.documentElement.dataset.theme !== "dark";
+        document.documentElement.dataset.theme = oscuro ? "dark" : "light";
+        try { localStorage.setItem(STORAGE_THEME, oscuro ? "dark" : "light"); } catch (_) { /* ignorar */ }
+        temaBtn.textContent = oscuro ? "☀️" : "🌙";
+        temaBtn.setAttribute("aria-label", oscuro ? "Cambiar a tema claro" : "Cambiar a tema oscuro");
+      }
+
+      function actualizarCabecera() {
+        fuente.textContent = "Fuente: " + (state.fuente || "—");
+        if (state.generado) {
+          const fecha = new Date(state.generado);
+          generado.textContent = "Actualizado " + new Intl.DateTimeFormat("es-ES", {
+            dateStyle: "medium", timeStyle: "short",
+          }).format(fecha);
+        } else {
+          generado.textContent = "Sin fecha de actualización";
+        }
+      }
+
+      function renderChips() {
+        const q = normalizar(input.value);
+        const coincidencias = state.municipios.filter((m) =>
+          normalizar(m.nombre + " " + m.provincia + " " + m.id).includes(q)
+        );
+
+        resultados.replaceChildren();
+        contador.textContent = coincidencias.length + " de " + state.municipios.length;
+
+        if (!state.municipios.length) {
+          resultados.append(el("p", "muted", "No hay municipios en el snapshot."));
+          return;
+        }
+        if (!coincidencias.length) {
+          resultados.append(el("p", "muted", "Sin resultados para «" + input.value.trim() + "»."));
+          return;
+        }
+
+        for (const municipio of coincidencias) {
+          const añadido = state.selected.has(municipio.id);
+          const chip = el("button", "chip" + (añadido ? " is-added" : ""));
+          chip.type = "button";
+          chip.dataset.id = municipio.id;
+          chip.setAttribute("aria-pressed", añadido ? "true" : "false");
+          chip.append(el("span", "chip-name", municipio.nombre));
+          chip.append(el("span", "chip-meta", municipio.provincia + " · " + municipio.id));
+          chip.append(el("span", "chip-action", añadido ? "✓" : "+"));
+          chip.addEventListener("click", () => alternarMunicipio(municipio.id));
+          resultados.append(chip);
+        }
+      }
+
+      function alternarMunicipio(id) {
+        if (state.selected.has(id)) {
+          state.selected.delete(id);
+        } else {
+          state.selected.add(id);
+        }
+        guardarSeleccion();
+        renderChips();
+        renderDashboard();
+      }
+
+      function tarjetaError(id, mensaje) {
+        const municipio = state.municipios.find((m) => m.id === id);
+        const card = el("article", "card");
+        const head = el("div", "card-head");
+        const titles = el("div");
+        titles.append(el("h2", null, municipio ? municipio.nombre : id));
+        titles.append(el("p", "muted", municipio ? municipio.provincia + " · " + municipio.id : id));
+        head.append(titles);
+        card.append(head);
+        card.append(el("p", "error-text", mensaje));
+        const reintentar = el("button", "chip", "Reintentar");
+        reintentar.type = "button";
+        reintentar.addEventListener("click", () => {
+          state.cache.delete(id);
+          renderDashboard();
+        });
+        card.append(reintentar);
+        return card;
+      }
+
+      function tarjeta(id) {
+        const entrada = state.cache.get(id);
+        if (!entrada || entrada.error) {
+          return tarjetaError(id, entrada ? entrada.error : "No se pudo cargar la predicción.");
+        }
+
+        const data = entrada.data;
+        const municipio = data.municipio || state.municipios.find((m) => m.id === id);
+        const dias = Array.isArray(data.dias) ? data.dias : [];
+        const card = el("article", "card");
+
+        const head = el("div", "card-head");
+        const titles = el("div");
+        titles.append(el("h2", null, municipio ? municipio.nombre : id));
+        titles.append(el("p", "muted", municipio ? municipio.provincia + " · " + municipio.id : id));
+        const quitar = el("button", "icon-btn remove", "×");
+        quitar.type = "button";
+        quitar.setAttribute("aria-label", "Quitar " + (municipio ? municipio.nombre : id) + " de la vista");
+        quitar.addEventListener("click", () => alternarMunicipio(id));
+        head.append(titles, quitar);
+        card.append(head);
+
+        const hoy = dias.find((d) => d.fecha === HOY) || dias[0];
+        if (hoy) {
+          const bloque = el("div", "today");
+          const info = el("div");
+          const temps = el("div", "today-temp");
+          temps.append(el("strong", null, temp(hoy.temp_max)));
+          temps.append(el("span", "min", temp(hoy.temp_min)));
+          info.append(temps);
+          info.append(el("div", "today-desc", icono(hoy.descripcion) + " " + (hoy.descripcion || "—")));
+          const meta = el("div", "today-meta");
+          meta.append(el("span", null, "💧 " + pct(hoy.prob_precipitacion)));
+          meta.append(el("span", null, "💨 " + viento(hoy.viento_kmh)));
+          info.append(meta);
+          bloque.append(info);
+          card.append(bloque);
+        }
+
+        if (!dias.length) {
+          card.append(el("p", "muted", "Sin días en el snapshot."));
+          return card;
+        }
+
+        const table = el("table", "days");
+        const thead = document.createElement("thead");
+        const filaHead = document.createElement("tr");
+        [["Día", ""], ["Máx", "num"], ["Mín", "num"], ["Lluvia", "num"], ["Viento", "num"]]
+          .forEach(([texto, clase]) => {
+            const th = el("th", clase || null, texto);
+            filaHead.append(th);
+          });
+        thead.append(filaHead);
+
+        const tbody = document.createElement("tbody");
+        for (const dia of dias) {
+          const tr = document.createElement("tr");
+          if (dia.fecha === HOY) tr.className = "is-today";
+          const celdaDia = el("td", "dia");
+          if (dia.fecha === HOY) celdaDia.append(el("span", "badge", "Hoy"));
+          celdaDia.append(el("span", "ico", icono(dia.descripcion)));
+          celdaDia.append(el("span", null, fechaCorta(dia.fecha)));
+          tr.append(celdaDia);
+          tr.append(el("td", "num", temp(dia.temp_max)));
+          tr.append(el("td", "num", temp(dia.temp_min)));
+          tr.append(el("td", "num", pct(dia.prob_precipitacion)));
+          tr.append(el("td", "num", viento(dia.viento_kmh)));
+          tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        card.append(table);
+        return card;
+      }
+
+      function estadoVacio() {
+        const div = el("div", "empty");
+        div.append(el("div", "empty-icon", "🔎"));
+        div.append(el("h3", null, "Tu vista está vacía"));
+        div.append(el("p", "muted", "Busca un municipio arriba y pulsa para añadirlo."));
+        return div;
+      }
+
+      async function renderDashboard() {
+        const ids = [...state.selected];
+        if (!ids.length) {
+          tarjetas.replaceChildren(estadoVacio());
+          return;
+        }
+
+        const pendientes = ids.filter((id) => !state.cache.has(id));
+        await Promise.all(pendientes.map(async (id) => {
+          try {
+            const data = await fetchJSON("prediccion/" + encodeURIComponent(id));
+            state.cache.set(id, { data });
+          } catch (error) {
+            state.cache.set(id, { error: error.message });
+          }
+        }));
+
+        tarjetas.replaceChildren(...ids.map(tarjeta));
+      }
+
+      async function iniciar() {
+        aplicarTema();
+        jsonLink.href = API_BASE + "municipios";
+        docsLink.href = API_BASE + "docs";
+        input.addEventListener("input", renderChips);
+        input.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          const primero = resultados.querySelector(".chip");
+          if (primero && !state.selected.has(primero.dataset.id)) {
+            alternarMunicipio(primero.dataset.id);
+          }
+        });
+        temaBtn.addEventListener("click", alternarTema);
+        vaciar.addEventListener("click", () => {
+          state.selected.clear();
+          guardarSeleccion();
+          renderChips();
+          renderDashboard();
+        });
+
+        try {
+          const body = await fetchJSON("municipios");
+          state.municipios = Array.isArray(body.municipios) ? body.municipios : [];
+          state.fuente = body.fuente;
+          state.generado = body.generado_en;
+          actualizarCabecera();
+
+          const guardados = leerSeleccion().filter((id) =>
+            state.municipios.some((m) => m.id === id)
+          );
+          if (guardados.length) {
+            state.selected = new Set(guardados);
+          } else if (state.municipios.length) {
+            state.selected = new Set([state.municipios[0].id]);
+          }
+
+          renderChips();
+          await renderDashboard();
+        } catch (error) {
+          mostrarAviso("No se pudo cargar el snapshot: " + error.message);
+          resultados.replaceChildren();
+          tarjetas.replaceChildren(estadoVacio());
+        }
+      }
+
+      iniciar();
+    })();
+  </script>
+</body>
+</html>

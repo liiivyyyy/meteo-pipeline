@@ -2,9 +2,9 @@
 
 El runtime Python de AWS Emulator usa RustPython y no puede importar las
 extensiones nativas de las que dependen FastAPI/Pydantic. En AWS real se usa
-`src.api.lambda_handler.handler`; este handler sirve el mismo contrato JSON
-leyendo el snapshot de S3, con solo la biblioteca estándar y `boto3` (que el
-emulador proporciona al guest).
+`src.api.lambda_handler.handler`; este handler sirve el mismo contrato JSON y
+el panel HTML leyendo el snapshot de S3, con solo la biblioteca estándar y
+`boto3` (que el emulador proporciona al guest).
 
 No se despliega en AWS: `scripts/build_lambda.sh` sigue siendo el empaquetado
 de producción.
@@ -17,6 +17,7 @@ import urllib.parse
 
 CACHE_TTL_SECONDS = 60
 _CACHE = {"at": 0.0, "key": None, "snapshot": None}
+_HTML = {"body": None}
 
 
 def _json_response(status, payload):
@@ -25,6 +26,23 @@ def _json_response(status, payload):
         "headers": {"content-type": "application/json"},
         "body": json.dumps(payload, ensure_ascii=False),
     }
+
+
+def _html_response(status, body):
+    return {
+        "statusCode": status,
+        "headers": {"content-type": "text/html; charset=utf-8"},
+        "body": body,
+    }
+
+
+def _index_html():
+    """Lee el panel incluido en el ZIP (mismo fichero que sirve FastAPI)."""
+    if _HTML["body"] is None:
+        path = os.path.join(os.path.dirname(__file__), "static", "index.html")
+        with open(path, encoding="utf-8") as handle:
+            _HTML["body"] = handle.read()
+    return _HTML["body"]
 
 
 def _load_snapshot():
@@ -107,17 +125,6 @@ def _path_of(event):
 
 
 def _route(path, snapshot):
-    if path in ("/", ""):
-        return _json_response(
-            200,
-            {
-                "name": "meteo-pipeline API",
-                "version": "0.1.0",
-                "docs": "/docs",
-                "endpoints": ["/municipios", "/prediccion/{municipio_id}", "/health"],
-            },
-        )
-
     if path == "/health":
         return _json_response(
             200,
@@ -176,6 +183,17 @@ def _route(path, snapshot):
 def handler(event, context):
     try:
         path = _path_of(event)
+        # El panel no necesita snapshot: si S3 falla, su JavaScript mostrará
+        # el error al pedir /municipios.
+        if path in ("/", ""):
+            try:
+                return _html_response(200, _index_html())
+            except Exception as exc:
+                return _html_response(
+                    500,
+                    f"<h1>No se pudo cargar el panel</h1><p>{exc}</p>",
+                )
+
         try:
             snapshot = _load_snapshot()
         except Exception as exc:

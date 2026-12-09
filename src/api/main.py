@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from src.api.snapshot_store import SnapshotStore, SnapshotUnavailable
@@ -13,6 +14,8 @@ from src.models import Municipio, PrediccionDia, Snapshot
 from src.settings import get_aemet_api_key
 
 API_VERSION = "0.1.0"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+INDEX_HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
 
 class MunicipiosResponse(BaseModel):
@@ -60,7 +63,9 @@ def create_app(*, store: SnapshotStore | None = None) -> FastAPI:
         version=API_VERSION,
         description=(
             "API de solo lectura sobre el snapshot diario de predicciones. "
-            "Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa)."
+            "Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).\n\n"
+            "**Panel visual:** [abrir dashboard](/) · "
+            "**Contrato OpenAPI:** [openapi.json](/openapi.json)"
         ),
     )
     snapshot_store = store or SnapshotStore()
@@ -70,13 +75,9 @@ def create_app(*, store: SnapshotStore | None = None) -> FastAPI:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.get("/", include_in_schema=False)
-    def root() -> dict:
-        return {
-            "name": "meteo-pipeline API",
-            "version": API_VERSION,
-            "docs": "/docs",
-            "endpoints": ["/municipios", "/prediccion/{municipio_id}", "/health"],
-        }
+    def root() -> HTMLResponse:
+        """Panel visual (HTML) que consume los mismos endpoints JSON."""
+        return HTMLResponse(INDEX_HTML)
 
     @app.get("/health", tags=["ops"])
     def health() -> dict:

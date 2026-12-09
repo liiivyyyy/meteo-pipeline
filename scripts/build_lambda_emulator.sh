@@ -14,8 +14,9 @@ ZIP_FILE="$ROOT_DIR/build/lambda-emulator.zip"
 PYTHON_BIN="${PYTHON:-python3}"
 
 rm -rf "$BUILD_DIR" "$ZIP_FILE"
-mkdir -p "$BUILD_DIR"
+mkdir -p "$BUILD_DIR/static"
 cp "$ROOT_DIR/scripts/emulator/handler.py" "$BUILD_DIR/handler.py"
+cp "$ROOT_DIR/src/api/static/index.html" "$BUILD_DIR/static/index.html"
 
 "$PYTHON_BIN" scripts/make_zip.py "$BUILD_DIR" "$ZIP_FILE"
 

@@ -24,7 +24,8 @@ solo para el emulador:
 
 - `scripts/emulator/handler.py`: sirve el mismo contrato JSON y lee el snapshot
   de S3 con `boto3` (que el emulador sí proporciona al guest).
-- `scripts/build_lambda_emulator.sh`: genera `build/lambda-emulator.zip` (2 KB).
+- `scripts/build_lambda_emulator.sh`: genera `build/lambda-emulator.zip` (~9 KB,
+  con el panel incluido).
 
 En AWS real **no se usa**: `scripts/build_lambda.sh` y
 `src/api/lambda_handler.py` siguen siendo el camino de producción.
@@ -113,11 +114,17 @@ aws s3api list-object-versions --bucket "$BUCKET" --prefix snapshots/ \
 ```bash
 source scripts/aws.outputs.env
 
+# Panel visual: ábrelo en el navegador y acepta el certificado del emulador
+echo "${FUNCTION_URL}/"
+
 curl --cacert "$AWS_CA_BUNDLE" "$FUNCTION_URL/health"
 curl --cacert "$AWS_CA_BUNDLE" "$FUNCTION_URL/municipios"
 curl --cacert "$AWS_CA_BUNDLE" "$FUNCTION_URL/prediccion/28079"
 curl --cacert "$AWS_CA_BUNDLE" -i "$FUNCTION_URL/prediccion/99999"   # 404
 ```
+
+El panel (`/`) incluye buscador por nombre/provincia/código INE y permite
+añadir o quitar municipios de la vista. El estado se guarda en `localStorage`.
 
 Resultado esperado:
 
@@ -166,5 +173,6 @@ aws iam get-role-policy --role-name meteo-pipeline-lambda \
 | Coste | capa gratuita | 0 |
 
 La lógica de datos (ingesta, PostgreSQL, snapshot, contrato JSON) es idéntica.
-El handler mínimo no sirve Swagger (`/docs`) ni `/openapi.json`; para eso está
-la app FastAPI en local (`make api`) y en AWS real.
+El handler mínimo **sí sirve el panel visual** (`/`), pero no Swagger (`/docs`)
+ni `/openapi.json`; para eso está la app FastAPI en local (`make api`) y en AWS
+real.

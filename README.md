@@ -4,8 +4,9 @@
 
 Pipeline diario que consume una API meteorológica, valida los datos, los
 guarda en PostgreSQL con un *upsert* idempotente, publica un snapshot en S3 y
-sirve una API de solo lectura desde AWS Lambda. Todo se despliega con GitHub
-Actions usando OIDC (sin claves de AWS de larga duración).
+sirve una API de solo lectura (JSON) más un panel visual HTML desde AWS Lambda.
+Todo se despliega con GitHub Actions usando OIDC (sin claves de AWS de larga
+duración).
 
 > Sustituye `OWNER/REPO` por tu usuario y repositorio para que el badge
 > funcione. El proyecto está pensado para ser público desde el primer commit.
@@ -19,7 +20,8 @@ Actions usando OIDC (sin claves de AWS de larga duración).
 | Ingesta local (AEMET + Open-Meteo) | ✅ probada |
 | PostgreSQL: esquema, upsert, vista, informe | ✅ probado |
 | API FastAPI + snapshot | ✅ probada |
-| Tests y lint | ✅ 24 tests, `ruff` limpio |
+| Panel visual HTML (`/`) | ✅ con buscador y vista personalizable |
+| Tests y lint | ✅ 26 tests, `ruff` limpio |
 | Workflows CI/CD | ✅ escritos |
 | Despliegue en AWS Emulator | ✅ probado (S3, IAM, SSM, Lambda, Function URL) |
 | Infraestructura AWS real | 🟡 script listo, **pendiente de ejecutar en tu cuenta** |
@@ -122,11 +124,16 @@ Sin `DATABASE_URL`, los tests de integración se saltan; el resto corre igual.
 
 | Método | Ruta | Descripción |
 |---|---|---|
+| `GET` | `/` | Panel visual HTML: buscador y vista de municipios |
 | `GET` | `/municipios` | Municipios cargados en el último snapshot |
 | `GET` | `/prediccion/{municipio_id}` | Próximos 7 días. `404` si no existe |
 | `GET` | `/health` | Estado del snapshot y de la configuración |
-| `GET` | `/docs` | Swagger UI |
+| `GET` | `/docs` | Swagger UI (enlaza al panel visual) |
 | `GET` | `/openapi.json` | Contrato OpenAPI (también en [`openapi.json`](openapi.json)) |
+
+Abre `http://127.0.0.1:8000/` en el navegador para el panel: busca por nombre,
+provincia o código INE, y añade o quita municipios de la vista. La selección se
+guarda en `localStorage`; el tema claro/oscuro también.
 
 ```bash
 curl http://127.0.0.1:8000/municipios
@@ -322,7 +329,9 @@ meteo-pipeline/
 │   └── api/
 │       ├── main.py             # FastAPI
 │       ├── snapshot_store.py   # caché del snapshot
-│       └── lambda_handler.py   # Mangum
+│       ├── lambda_handler.py   # Mangum
+│       └── static/
+│           └── index.html      # panel visual (HTML + CSS + JS)
 ├── tests/
 ├── docker-compose.yml
 ├── Makefile
@@ -364,8 +373,9 @@ cualquier recurso. `scripts/aws_teardown.sh` deja la cuenta limpia.
 2. **Ingesta (30 s):** `gh workflow run ingest.yml`, abre la ejecución, enseña
    el job summary con la tabla de municipios y el snapshot subido.
 3. **S3 (20 s):** `aws s3 ls s3://$BUCKET/snapshots/` y abre el objeto.
-4. **API (30 s):** `curl "$FUNCTION_URL/municipios"` y
-   `curl "$FUNCTION_URL/prediccion/28079"`.
+4. **API (30 s):** abre `"$FUNCTION_URL/"` en el navegador para enseñar el
+   panel; luego `curl "$FUNCTION_URL/municipios"` y
+   `curl "$FUNCTION_URL/prediccion/28079"` para el contrato JSON.
 5. **Seguridad (20 s):** enseña el `IsPublic: false` del bucket y la política
    IAM sin `*`.
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "meteo-pipeline API",
-    "description": "API de solo lectura sobre el snapshot diario de predicciones. Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).",
+    "description": "API de solo lectura sobre el snapshot diario de predicciones. Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).\n\n**Panel visual:** [abrir dashboard](/) · **Contrato OpenAPI:** [openapi.json](/openapi.json)",
     "version": "0.1.0"
   },
   "paths": {

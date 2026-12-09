@@ -106,3 +106,20 @@ def test_openapi_documenta_404():
     operacion = spec["paths"]["/prediccion/{municipio_id}"]["get"]
     assert "404" in operacion["responses"]
     assert operacion["responses"]["404"]["description"]
+
+
+def test_root_sirve_el_panel_html(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Meteo Pipeline" in response.text
+    assert 'id="buscar"' in response.text
+
+
+def test_openapi_enlaza_al_panel():
+    app = create_app(store=SnapshotStore(loader=lambda: build_snapshot(), ttl=0))
+
+    descripcion = app.openapi()["info"]["description"]
+    assert "Panel visual" in descripcion
+    assert "(/)" in descripcion
