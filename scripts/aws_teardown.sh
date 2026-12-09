@@ -47,7 +47,7 @@ fi
 echo "==> [1/8] Lambda y Function URL"
 if aws lambda get-function --function-name "$LAMBDA_NAME" >/dev/null 2>&1; then
   aws lambda delete-function-url-config --function-name "$LAMBDA_NAME" >/dev/null 2>&1 || true
-  aws lambda delete-function --function-name "$LAMBDA_NAME"
+  aws lambda delete-function --function-name "$LAMBDA_NAME" >/dev/null
   echo "    Lambda eliminada."
 else
   echo "    No existe."
