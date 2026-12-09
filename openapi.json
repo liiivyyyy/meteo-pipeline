@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "meteo-pipeline API",
-    "description": "API de solo lectura sobre el snapshot diario de predicciones. Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).\n\n**Panel visual:** [abrir dashboard](/) · **Contrato OpenAPI:** [openapi.json](/openapi.json)",
+    "description": "API de solo lectura sobre el snapshot diario de predicciones. Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).\n\n**Panel visual:** [abrir dashboard](/) · **Contrato OpenAPI:** [openapi.json](/openapi.json)\n\nLos municipios del snapshot se sirven desde S3. Cualquier otro municipio se puede buscar en `/buscar` y consultar en vivo en `/prediccion-externa` (Open-Meteo).",
     "version": "0.1.0"
   },
   "paths": {
@@ -96,10 +96,179 @@
           }
         }
       }
+    },
+    "/buscar": {
+      "get": {
+        "tags": [
+          "externos"
+        ],
+        "summary": "Buscar",
+        "description": "Busca municipios fuera del snapshot (geocodificación Open-Meteo).",
+        "operationId": "buscar_buscar_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 80,
+              "description": "Nombre del municipio a buscar",
+              "title": "Q"
+            },
+            "description": "Nombre del municipio a buscar"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusquedaResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Open-Meteo no disponible"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prediccion-externa": {
+      "get": {
+        "tags": [
+          "externos"
+        ],
+        "summary": "Prediccion Externa Endpoint",
+        "description": "Predicción en vivo para un municipio que no está en el snapshot.",
+        "operationId": "prediccion_externa_endpoint_prediccion_externa_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Id"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          },
+          {
+            "name": "nombre",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "title": "Nombre"
+            }
+          },
+          {
+            "name": "provincia",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "default": "",
+              "title": "Provincia"
+            }
+          },
+          {
+            "name": "pais",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Pais"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrediccionExternaResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Open-Meteo no disponible"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "BusquedaResponse": {
+        "properties": {
+          "resultados": {
+            "items": {
+              "$ref": "#/components/schemas/MunicipioExterno"
+            },
+            "type": "array",
+            "title": "Resultados"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resultados"
+        ],
+        "title": "BusquedaResponse"
+      },
       "DiaOut": {
         "properties": {
           "fecha": {
@@ -230,6 +399,55 @@
         "title": "Municipio",
         "description": "Municipio soportado por el pipeline (código INE de 5 dígitos)."
       },
+      "MunicipioExterno": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Nombre"
+          },
+          "provincia": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Provincia",
+            "default": ""
+          },
+          "pais": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Pais",
+            "default": ""
+          },
+          "latitud": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitud"
+          },
+          "longitud": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitud"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "nombre",
+          "latitud",
+          "longitud"
+        ],
+        "title": "MunicipioExterno",
+        "description": "Municipio que no forma parte del snapshot del pipeline."
+      },
       "MunicipiosResponse": {
         "properties": {
           "generado_en": {
@@ -256,6 +474,37 @@
           "municipios"
         ],
         "title": "MunicipiosResponse"
+      },
+      "PrediccionExternaResponse": {
+        "properties": {
+          "generado_en": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generado En"
+          },
+          "fuente": {
+            "type": "string",
+            "title": "Fuente"
+          },
+          "municipio": {
+            "$ref": "#/components/schemas/MunicipioExterno"
+          },
+          "dias": {
+            "items": {
+              "$ref": "#/components/schemas/DiaOut"
+            },
+            "type": "array",
+            "title": "Dias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generado_en",
+          "fuente",
+          "municipio",
+          "dias"
+        ],
+        "title": "PrediccionExternaResponse"
       },
       "PrediccionResponse": {
         "properties": {

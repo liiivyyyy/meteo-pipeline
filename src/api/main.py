@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+from src.api.external import (
+    ExternalApiError,
+    MunicipioExterno,
+    buscar_municipios,
+    prediccion_externa,
+)
 from src.api.snapshot_store import SnapshotStore, SnapshotUnavailable
 from src.models import Municipio, PrediccionDia, Snapshot
 from src.settings import get_aemet_api_key
@@ -41,6 +47,17 @@ class PrediccionResponse(BaseModel):
     dias: list[DiaOut]
 
 
+class BusquedaResponse(BaseModel):
+    resultados: list[MunicipioExterno]
+
+
+class PrediccionExternaResponse(BaseModel):
+    generado_en: datetime
+    fuente: str
+    municipio: MunicipioExterno
+    dias: list[DiaOut]
+
+
 def _dia_out(prediccion: PrediccionDia) -> DiaOut:
     return DiaOut(
         fecha=prediccion.fecha,
@@ -65,7 +82,10 @@ def create_app(*, store: SnapshotStore | None = None) -> FastAPI:
             "API de solo lectura sobre el snapshot diario de predicciones. "
             "Los datos provienen de AEMET OpenData (o Open-Meteo como alternativa).\n\n"
             "**Panel visual:** [abrir dashboard](/) · "
-            "**Contrato OpenAPI:** [openapi.json](/openapi.json)"
+            "**Contrato OpenAPI:** [openapi.json](/openapi.json)\n\n"
+            "Los municipios del snapshot se sirven desde S3. Cualquier otro "
+            "municipio se puede buscar en `/buscar` y consultar en vivo en "
+            "`/prediccion-externa` (Open-Meteo)."
         ),
     )
     snapshot_store = store or SnapshotStore()
@@ -136,6 +156,73 @@ def create_app(*, store: SnapshotStore | None = None) -> FastAPI:
             fuente=snapshot.source,
             municipio=municipio,
             dias=[_dia_out(dia) for dia in dias],
+        )
+
+    @app.get(
+        "/buscar",
+        response_model=BusquedaResponse,
+        responses={502: {"description": "Open-Meteo no disponible"}},
+        tags=["externos"],
+    )
+    def buscar(
+        q: str = Query(
+            min_length=2,
+            max_length=80,
+            description="Nombre del municipio a buscar",
+        ),
+    ) -> BusquedaResponse:
+        """Busca municipios fuera del snapshot (geocodificación Open-Meteo)."""
+        try:
+            return BusquedaResponse(resultados=buscar_municipios(q))
+        except ExternalApiError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"No se pudo buscar en Open-Meteo: {exc}",
+            ) from exc
+
+    @app.get(
+        "/prediccion-externa",
+        response_model=PrediccionExternaResponse,
+        responses={502: {"description": "Open-Meteo no disponible"}},
+        tags=["externos"],
+    )
+    def prediccion_externa_endpoint(
+        municipio_id: str = Query(alias="id", min_length=1, max_length=64),
+        lat: float = Query(ge=-90, le=90),
+        lon: float = Query(ge=-180, le=180),
+        nombre: str = Query(min_length=1, max_length=120),
+        provincia: str = Query(default="", max_length=160),
+        pais: str = Query(default="", max_length=120),
+    ) -> PrediccionExternaResponse:
+        """Predicción en vivo para un municipio que no está en el snapshot."""
+        try:
+            dias = prediccion_externa(lat, lon)
+        except ExternalApiError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"No se pudo consultar Open-Meteo: {exc}",
+            ) from exc
+
+        try:
+            dias_out = [DiaOut(**dia) for dia in dias]
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Open-Meteo devolvió datos fuera de rango",
+            ) from exc
+
+        return PrediccionExternaResponse(
+            generado_en=datetime.now(UTC),
+            fuente="open-meteo (en vivo)",
+            municipio=MunicipioExterno(
+                id=municipio_id,
+                nombre=nombre,
+                provincia=provincia,
+                pais=pais,
+                latitud=lat,
+                longitud=lon,
+            ),
+            dias=dias_out,
         )
 
     return app

@@ -163,6 +163,32 @@
     .chip-name { font-weight: 700; }
     .chip-meta { color: var(--muted); font-size: .76rem; }
     .chip-action { color: var(--accent); font-weight: 800; margin-left: 2px; }
+    .chip-externo { border-style: dashed; }
+    .chip-externo.is-added { border-style: solid; }
+    .chip-live {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent-2) 16%, transparent);
+      color: var(--accent-2);
+      font-size: .62rem;
+      font-weight: 800;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .hint { margin: 8px 0 0; font-size: .78rem; color: var(--muted); }
+    .result-label {
+      flex-basis: 100%;
+      margin: 6px 0 0;
+      font-size: .7rem;
+      font-weight: 800;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .live-badge { margin-left: 8px; vertical-align: 2px; }
+    .loading { margin: 14px 0 0; color: var(--muted); font-size: .86rem; }
+    .card.is-loading { opacity: .72; }
 
     .banner {
       margin: 14px 0 0;
@@ -319,9 +345,10 @@
           <circle cx="11" cy="11" r="7"></circle>
           <path d="m20 20-3.5-3.5"></path>
         </svg>
-        <input id="buscar" type="search" placeholder="Madrid, Barcelona, 28079…" autocomplete="off" spellcheck="false">
+        <input id="buscar" type="search" placeholder="Madrid, Toledo, Barcelona…" autocomplete="off" spellcheck="false">
         <span id="contador" class="muted"></span>
       </div>
+      <p class="hint">Los municipios del snapshot se filtran al instante; el resto se busca en vivo con Open-Meteo.</p>
       <div id="resultados" class="chips" role="list" aria-label="Resultados de búsqueda"></div>
     </section>
 
@@ -354,11 +381,17 @@
 
       const state = {
         municipios: [],
-        selected: new Set(),
+        selected: new Map(),
         cache: new Map(),
         fuente: null,
         generado: null,
+        externos: [],
+        buscandoExternos: false,
+        errorExternos: null,
+        visibles: [],
+        secuenciaBusqueda: 0,
       };
+      let temporizadorBusqueda = null;
 
       const $ = (id) => document.getElementById(id);
       const input = $("buscar");
@@ -440,18 +473,68 @@
         aviso.textContent = "";
       }
 
+      function infoLocal(municipio) {
+        return {
+          tipo: "local",
+          id: municipio.id,
+          nombre: municipio.nombre,
+          provincia: municipio.provincia,
+        };
+      }
+
+      function infoExterno(municipio) {
+        return {
+          tipo: "externo",
+          id: municipio.id,
+          nombre: municipio.nombre,
+          provincia: municipio.provincia || "",
+          pais: municipio.pais || "",
+          latitud: municipio.latitud,
+          longitud: municipio.longitud,
+        };
+      }
+
+      function etiquetaMunicipio(info) {
+        if (info.tipo === "externo") {
+          const zona = [info.provincia, info.pais].filter(Boolean).join(", ");
+          return (zona ? zona + " · " : "") + "open-meteo";
+        }
+        return info.provincia + " · " + info.id;
+      }
+
       function guardarSeleccion() {
         try {
-          localStorage.setItem(STORAGE_SELECTED, JSON.stringify([...state.selected]));
+          localStorage.setItem(STORAGE_SELECTED, JSON.stringify([...state.selected.values()]));
         } catch (_) { /* almacenamiento no disponible */ }
       }
       function leerSeleccion() {
         try {
-          const raw = JSON.parse(localStorage.getItem(STORAGE_SELECTED) || "[]");
-          return Array.isArray(raw) ? raw : [];
+          const raw = localStorage.getItem(STORAGE_SELECTED);
+          if (raw === null) return null;
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
         } catch (_) {
           return [];
         }
+      }
+      function seleccionInicial(guardados) {
+        const seleccion = new Map();
+        for (const item of guardados) {
+          if (typeof item === "string") {
+            const local = state.municipios.find((m) => m.id === item);
+            if (local) seleccion.set(local.id, infoLocal(local));
+            continue;
+          }
+          if (!item || typeof item !== "object" || !item.id) continue;
+          if (item.tipo === "externo") {
+            if (typeof item.latitud !== "number" || typeof item.longitud !== "number") continue;
+            seleccion.set(item.id, infoExterno(item));
+            continue;
+          }
+          const local = state.municipios.find((m) => m.id === item.id);
+          if (local) seleccion.set(local.id, infoLocal(local));
+        }
+        return seleccion;
       }
 
       function aplicarTema() {
@@ -484,110 +567,195 @@
         }
       }
 
+      function chip(info) {
+        const añadido = state.selected.has(info.id);
+        const externo = info.tipo === "externo";
+        const boton = el(
+          "button",
+          "chip" + (externo ? " chip-externo" : "") + (añadido ? " is-added" : "")
+        );
+        boton.type = "button";
+        boton.dataset.id = info.id;
+        boton.setAttribute("aria-pressed", añadido ? "true" : "false");
+        boton.append(el("span", "chip-name", info.nombre));
+        if (externo) boton.append(el("span", "chip-live", "en vivo"));
+        boton.append(el("span", "chip-meta", etiquetaMunicipio(info)));
+        boton.append(el("span", "chip-action", añadido ? "✓" : "+"));
+        boton.addEventListener("click", () => alternarMunicipio(info));
+        return boton;
+      }
+
       function renderChips() {
         const q = normalizar(input.value);
         const coincidencias = state.municipios.filter((m) =>
           normalizar(m.nombre + " " + m.provincia + " " + m.id).includes(q)
         );
+        const nombresLocales = new Set(state.municipios.map((m) => normalizar(m.nombre)));
+        const externos = state.externos.filter(
+          (m) => !nombresLocales.has(normalizar(m.nombre))
+        );
+
+        state.visibles = [
+          ...coincidencias.map(infoLocal),
+          ...externos.map(infoExterno),
+        ];
 
         resultados.replaceChildren();
-        contador.textContent = coincidencias.length + " de " + state.municipios.length;
+        const total = state.visibles.length;
+        contador.textContent = q
+          ? total + (total === 1 ? " resultado" : " resultados")
+          : state.municipios.length + " en el snapshot";
+
+        if (coincidencias.length) {
+          resultados.append(el("p", "result-label", "En el snapshot"));
+          for (const municipio of coincidencias) {
+            resultados.append(chip(infoLocal(municipio)));
+          }
+        }
+
+        if (externos.length) {
+          resultados.append(el("p", "result-label", "Otros municipios · en vivo"));
+          for (const municipio of externos) {
+            resultados.append(chip(infoExterno(municipio)));
+          }
+        }
+
+        if (state.buscandoExternos) {
+          resultados.append(el("p", "hint", "Buscando más municipios…"));
+        }
+
+        if (state.errorExternos) {
+          resultados.append(el("p", "error-text", state.errorExternos));
+        }
 
         if (!state.municipios.length) {
           resultados.append(el("p", "muted", "No hay municipios en el snapshot."));
           return;
         }
-        if (!coincidencias.length) {
-          resultados.append(el("p", "muted", "Sin resultados para «" + input.value.trim() + "»."));
-          return;
-        }
 
-        for (const municipio of coincidencias) {
-          const añadido = state.selected.has(municipio.id);
-          const chip = el("button", "chip" + (añadido ? " is-added" : ""));
-          chip.type = "button";
-          chip.dataset.id = municipio.id;
-          chip.setAttribute("aria-pressed", añadido ? "true" : "false");
-          chip.append(el("span", "chip-name", municipio.nombre));
-          chip.append(el("span", "chip-meta", municipio.provincia + " · " + municipio.id));
-          chip.append(el("span", "chip-action", añadido ? "✓" : "+"));
-          chip.addEventListener("click", () => alternarMunicipio(municipio.id));
-          resultados.append(chip);
+        if (!total && !state.buscandoExternos && !state.errorExternos) {
+          if (normalizar(input.value).length >= 2) {
+            resultados.append(
+              el("p", "muted", "Sin resultados para «" + input.value.trim() + "».")
+            );
+          } else {
+            resultados.append(
+              el("p", "muted", "Escribe al menos 2 letras para buscar otros municipios.")
+            );
+          }
         }
       }
 
-      function alternarMunicipio(id) {
-        if (state.selected.has(id)) {
-          state.selected.delete(id);
+      function alternarMunicipio(info) {
+        if (state.selected.has(info.id)) {
+          state.selected.delete(info.id);
         } else {
-          state.selected.add(id);
+          state.selected.set(info.id, info);
         }
         guardarSeleccion();
         renderChips();
         renderDashboard();
       }
 
-      function tarjetaError(id, mensaje) {
-        const municipio = state.municipios.find((m) => m.id === id);
+      function programarBusquedaExterna() {
+        if (temporizadorBusqueda) clearTimeout(temporizadorBusqueda);
+
+        const q = input.value.trim();
+        if (normalizar(q).length < 2) {
+          state.secuenciaBusqueda += 1;
+          state.externos = [];
+          state.buscandoExternos = false;
+          state.errorExternos = null;
+          return;
+        }
+
+        const secuencia = ++state.secuenciaBusqueda;
+        state.externos = [];
+        state.buscandoExternos = true;
+        state.errorExternos = null;
+
+        temporizadorBusqueda = setTimeout(async () => {
+          try {
+            const body = await fetchJSON("buscar?q=" + encodeURIComponent(q));
+            if (secuencia !== state.secuenciaBusqueda) return;
+            state.externos = Array.isArray(body.resultados) ? body.resultados : [];
+          } catch (error) {
+            if (secuencia !== state.secuenciaBusqueda) return;
+            state.externos = [];
+            state.errorExternos = "Búsqueda externa no disponible: " + error.message;
+          } finally {
+            if (secuencia === state.secuenciaBusqueda) {
+              state.buscandoExternos = false;
+              renderChips();
+            }
+          }
+        }, 350);
+      }
+
+      function tarjetaError(info, mensaje) {
         const card = el("article", "card");
         const head = el("div", "card-head");
         const titles = el("div");
-        titles.append(el("h2", null, municipio ? municipio.nombre : id));
-        titles.append(el("p", "muted", municipio ? municipio.provincia + " · " + municipio.id : id));
+        titles.append(el("h2", null, info.nombre || info.id));
+        titles.append(el("p", "muted", etiquetaMunicipio(info)));
         head.append(titles);
         card.append(head);
         card.append(el("p", "error-text", mensaje));
         const reintentar = el("button", "chip", "Reintentar");
         reintentar.type = "button";
         reintentar.addEventListener("click", () => {
-          state.cache.delete(id);
+          state.cache.delete(info.id);
           renderDashboard();
         });
         card.append(reintentar);
         return card;
       }
 
-      function tarjeta(id) {
-        const entrada = state.cache.get(id);
+      function tarjeta(info) {
+        const entrada = state.cache.get(info.id);
         if (!entrada || entrada.error) {
-          return tarjetaError(id, entrada ? entrada.error : "No se pudo cargar la predicción.");
+          return tarjetaError(info, entrada ? entrada.error : "No se pudo cargar la predicción.");
         }
 
         const data = entrada.data;
-        const municipio = data.municipio || state.municipios.find((m) => m.id === id);
+        const municipio = data.municipio || info;
         const dias = Array.isArray(data.dias) ? data.dias : [];
         const card = el("article", "card");
 
         const head = el("div", "card-head");
         const titles = el("div");
-        titles.append(el("h2", null, municipio ? municipio.nombre : id));
-        titles.append(el("p", "muted", municipio ? municipio.provincia + " · " + municipio.id : id));
+        const h2 = el("h2", null, municipio.nombre || info.nombre || info.id);
+        if (info.tipo === "externo") {
+          h2.append(el("span", "badge live-badge", "en vivo"));
+        }
+        titles.append(h2);
+        titles.append(el("p", "muted", etiquetaMunicipio(info)));
         const quitar = el("button", "icon-btn remove", "×");
         quitar.type = "button";
-        quitar.setAttribute("aria-label", "Quitar " + (municipio ? municipio.nombre : id) + " de la vista");
-        quitar.addEventListener("click", () => alternarMunicipio(id));
+        quitar.setAttribute("aria-label", "Quitar " + (municipio.nombre || info.nombre || info.id) + " de la vista");
+        quitar.addEventListener("click", () => alternarMunicipio(info));
         head.append(titles, quitar);
         card.append(head);
 
         const hoy = dias.find((d) => d.fecha === HOY) || dias[0];
         if (hoy) {
           const bloque = el("div", "today");
-          const info = el("div");
+          const infoHoy = el("div");
           const temps = el("div", "today-temp");
           temps.append(el("strong", null, temp(hoy.temp_max)));
           temps.append(el("span", "min", temp(hoy.temp_min)));
-          info.append(temps);
-          info.append(el("div", "today-desc", icono(hoy.descripcion) + " " + (hoy.descripcion || "—")));
+          infoHoy.append(temps);
+          infoHoy.append(el("div", "today-desc", icono(hoy.descripcion) + " " + (hoy.descripcion || "—")));
           const meta = el("div", "today-meta");
           meta.append(el("span", null, "💧 " + pct(hoy.prob_precipitacion)));
           meta.append(el("span", null, "💨 " + viento(hoy.viento_kmh)));
-          info.append(meta);
-          bloque.append(info);
+          infoHoy.append(meta);
+          bloque.append(infoHoy);
           card.append(bloque);
         }
 
         if (!dias.length) {
-          card.append(el("p", "muted", "Sin días en el snapshot."));
+          card.append(el("p", "muted", "Sin días disponibles."));
           return card;
         }
 
@@ -625,41 +793,79 @@
         const div = el("div", "empty");
         div.append(el("div", "empty-icon", "🔎"));
         div.append(el("h3", null, "Tu vista está vacía"));
-        div.append(el("p", "muted", "Busca un municipio arriba y pulsa para añadirlo."));
+        div.append(el("p", "muted", "Busca un municipio y pulsa para añadirlo. Puedes incluir cualquier ciudad, no solo las del snapshot."));
         return div;
       }
 
+      async function cargarPrediccion(info) {
+        if (state.cache.has(info.id)) return;
+        try {
+          let path;
+          if (info.tipo === "externo") {
+            const params = new URLSearchParams({
+              id: info.id,
+              lat: String(info.latitud),
+              lon: String(info.longitud),
+              nombre: info.nombre,
+              provincia: info.provincia || "",
+              pais: info.pais || "",
+            });
+            path = "prediccion-externa?" + params.toString();
+          } else {
+            path = "prediccion/" + encodeURIComponent(info.id);
+          }
+          const data = await fetchJSON(path);
+          state.cache.set(info.id, { data });
+        } catch (error) {
+          state.cache.set(info.id, { error: error.message });
+        }
+      }
+
       async function renderDashboard() {
-        const ids = [...state.selected];
-        if (!ids.length) {
+        const items = [...state.selected.values()];
+        if (!items.length) {
           tarjetas.replaceChildren(estadoVacio());
           return;
         }
 
-        const pendientes = ids.filter((id) => !state.cache.has(id));
-        await Promise.all(pendientes.map(async (id) => {
-          try {
-            const data = await fetchJSON("prediccion/" + encodeURIComponent(id));
-            state.cache.set(id, { data });
-          } catch (error) {
-            state.cache.set(id, { error: error.message });
-          }
-        }));
+        const pendientes = items.filter((item) => !state.cache.has(item.id));
+        if (pendientes.length) {
+          // Muestra la vista actual con esqueletos de carga para los nuevos.
+          const preliminar = items.map((item) => {
+            if (state.cache.has(item.id)) return tarjeta(item);
+            const card = el("article", "card is-loading");
+            const head = el("div", "card-head");
+            const titles = el("div");
+            titles.append(el("h2", null, item.nombre));
+            titles.append(el("p", "muted", etiquetaMunicipio(item)));
+            head.append(titles);
+            card.append(head);
+            card.append(el("p", "loading", "Cargando predicción…"));
+            return card;
+          });
+          tarjetas.replaceChildren(...preliminar);
+          await Promise.all(pendientes.map(cargarPrediccion));
+        }
 
-        tarjetas.replaceChildren(...ids.map(tarjeta));
+        tarjetas.replaceChildren(...items.map(tarjeta));
       }
 
       async function iniciar() {
         aplicarTema();
         jsonLink.href = API_BASE + "municipios";
         docsLink.href = API_BASE + "docs";
-        input.addEventListener("input", renderChips);
+        input.addEventListener("input", () => {
+          renderChips();
+          programarBusquedaExterna();
+        });
         input.addEventListener("keydown", (event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
-          const primero = resultados.querySelector(".chip");
-          if (primero && !state.selected.has(primero.dataset.id)) {
-            alternarMunicipio(primero.dataset.id);
+          const primero = state.visibles[0];
+          if (primero && !state.selected.has(primero.id)) {
+            alternarMunicipio(primero);
+          } else if (primero) {
+            alternarMunicipio(primero); // permite quitar también
           }
         });
         temaBtn.addEventListener("click", alternarTema);
@@ -677,13 +883,13 @@
           state.generado = body.generado_en;
           actualizarCabecera();
 
-          const guardados = leerSeleccion().filter((id) =>
-            state.municipios.some((m) => m.id === id)
-          );
-          if (guardados.length) {
-            state.selected = new Set(guardados);
-          } else if (state.municipios.length) {
-            state.selected = new Set([state.municipios[0].id]);
+          const guardados = leerSeleccion();
+          if (guardados === null) {
+            state.selected = state.municipios[0]
+              ? new Map([[state.municipios[0].id, infoLocal(state.municipios[0])]])
+              : new Map();
+          } else {
+            state.selected = seleccionInicial(guardados);
           }
 
           renderChips();

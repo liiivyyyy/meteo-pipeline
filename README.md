@@ -127,12 +127,16 @@ Sin `DATABASE_URL`, los tests de integración se saltan; el resto corre igual.
 | `GET` | `/` | Panel visual HTML: buscador y vista de municipios |
 | `GET` | `/municipios` | Municipios cargados en el último snapshot |
 | `GET` | `/prediccion/{municipio_id}` | Próximos 7 días. `404` si no existe |
+| `GET` | `/buscar?q=...` | Busca municipios externos (Open-Meteo geocoding) |
+| `GET` | `/prediccion-externa` | Predicción en vivo por coordenadas (Open-Meteo) |
 | `GET` | `/health` | Estado del snapshot y de la configuración |
 | `GET` | `/docs` | Swagger UI (enlaza al panel visual) |
 | `GET` | `/openapi.json` | Contrato OpenAPI (también en [`openapi.json`](openapi.json)) |
 
 Abre `http://127.0.0.1:8000/` en el navegador para el panel: busca por nombre,
-provincia o código INE, y añade o quita municipios de la vista. La selección se
+provincia o código INE, y añade o quita municipios de la vista. Si el municipio
+no está en el snapshot, el buscador lo encuentra vía Open-Meteo y la tarjeta se
+carga **en vivo** (marcada “en vivo”, no viene del S3 diario). La selección se
 guarda en `localStorage`; el tema claro/oscuro también.
 
 ```bash
@@ -391,6 +395,7 @@ parciales."*
 - [x] `pytest` pasa en local; `ruff` no reporta errores.
 - [x] Esquema, upsert idempotente, vista e informe con `JOIN`.
 - [x] API FastAPI con `openapi.json` y 404 documentado.
+- [x] Panel visual con buscador y municipios externos en vivo (Open-Meteo).
 - [x] 5 ADRs y guía de AWS.
 - [x] Despliegue verificado en AWS Emulator: bucket privado, IAM, SSM, Lambda y Function URL.
 - [ ] Repositorio público con ≥ 20 commits.

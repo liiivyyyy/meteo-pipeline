@@ -14,10 +14,22 @@ import json
 import os
 import time
 import urllib.parse
+import urllib.request
+from datetime import UTC, datetime
 
 CACHE_TTL_SECONDS = 60
 _CACHE = {"at": 0.0, "key": None, "snapshot": None}
 _HTML = {"body": None}
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+WMO = {
+    0: "Despejado", 1: "Mayormente despejado", 2: "Parcialmente nuboso", 3: "Nublado",
+    45: "Niebla", 48: "Niebla con escarcha", 51: "Llovizna ligera", 53: "Llovizna moderada",
+    55: "Llovizna densa", 61: "Lluvia ligera", 63: "Lluvia moderada", 65: "Lluvia fuerte",
+    71: "Nieve ligera", 73: "Nieve moderada", 75: "Nieve fuerte", 80: "Chubascos ligeros",
+    81: "Chubascos moderados", 82: "Chubascos violentos", 95: "Tormenta",
+    96: "Tormenta con granizo", 99: "Tormenta fuerte con granizo",
+}
 
 
 def _json_response(status, payload):
@@ -109,11 +121,124 @@ def _dia(prediccion):
     }
 
 
+def _http_json(url, params):
+    query = urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        f"{url}?{query}",
+        headers={"User-Agent": "meteo-pipeline-emulator/1.0", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _buscar(q):
+    try:
+        payload = _http_json(
+            GEOCODING_URL,
+            {"name": q, "count": 8, "language": "es", "format": "json"},
+        )
+    except Exception as exc:
+        return _json_response(502, {"detail": f"No se pudo buscar en Open-Meteo: {exc}"})
+
+    resultados = []
+    for item in payload.get("results") or []:
+        nombre = str(item.get("name") or "").strip()
+        lat = item.get("latitude")
+        lon = item.get("longitude")
+        if not nombre or not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+            continue
+        admin2 = str(item.get("admin2") or "").strip()
+        admin1 = str(item.get("admin1") or "").strip()
+        if admin2 and admin1 and admin2.lower() != admin1.lower():
+            provincia = f"{admin2}, {admin1}"
+        else:
+            provincia = admin2 or admin1 or str(item.get("country") or "").strip()
+        pais = "España" if item.get("country_code") == "ES" else str(item.get("country") or "").strip()
+        resultados.append(
+            {
+                "id": f"ext-{item.get('id', f'{lat:.4f},{lon:.4f}')}",
+                "nombre": nombre,
+                "provincia": provincia,
+                "pais": pais,
+                "latitud": float(lat),
+                "longitud": float(lon),
+            }
+        )
+    return _json_response(200, {"resultados": resultados})
+
+
+def _prediccion_externa(query):
+    try:
+        lat = float(query.get("lat", "nan"))
+        lon = float(query.get("lon", "nan"))
+    except ValueError:
+        return _json_response(422, {"detail": "Coordenadas no válidas"})
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return _json_response(422, {"detail": "Coordenadas fuera de rango"})
+    nombre = str(query.get("nombre") or "Municipio").strip() or "Municipio"
+    try:
+        payload = _http_json(
+            FORECAST_URL,
+            {
+                "latitude": lat,
+                "longitude": lon,
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,weather_code",
+                "timezone": "Europe/Madrid",
+                "forecast_days": 7,
+            },
+        )
+    except Exception as exc:
+        return _json_response(502, {"detail": f"No se pudo consultar Open-Meteo: {exc}"})
+
+    daily = payload.get("daily") or {}
+    fechas = daily.get("time") or []
+    dias = []
+    for i, fecha in enumerate(fechas):
+        code = (daily.get("weather_code") or [None])[i] if i < len(daily.get("weather_code") or []) else None
+        prob_raw = (
+            (daily.get("precipitation_probability_max") or [None])[i]
+            if i < len(daily.get("precipitation_probability_max") or [])
+            else None
+        )
+        prob = (
+            max(0, min(100, int(round(float(prob_raw)))))
+            if isinstance(prob_raw, (int, float))
+            else None
+        )
+        dias.append(
+            {
+                "fecha": fecha,
+                "temp_max": (daily.get("temperature_2m_max") or [None])[i] if i < len(daily.get("temperature_2m_max") or []) else None,
+                "temp_min": (daily.get("temperature_2m_min") or [None])[i] if i < len(daily.get("temperature_2m_min") or []) else None,
+                "prob_precipitacion": prob,
+                "humedad_media": None,
+                "viento_kmh": (daily.get("wind_speed_10m_max") or [None])[i] if i < len(daily.get("wind_speed_10m_max") or []) else None,
+                "descripcion": WMO.get(int(code)) if isinstance(code, (int, float)) else None,
+            }
+        )
+    return _json_response(
+        200,
+        {
+            "generado_en": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "fuente": "open-meteo (en vivo)",
+            "municipio": {
+                "id": str(query.get("id") or f"ext-{lat:.4f},{lon:.4f}"),
+                "nombre": nombre,
+                "provincia": str(query.get("provincia") or ""),
+                "pais": str(query.get("pais") or ""),
+                "latitud": lat,
+                "longitud": lon,
+            },
+            "dias": dias,
+        },
+    )
+
+
 def _path_of(event):
-    path = event.get("rawPath") or event.get("path") or "/"
+    raw = event.get("rawPath") or event.get("path") or "/"
     if "requestContext" in event and "http" in event["requestContext"]:
-        path = event["requestContext"]["http"].get("path", path)
-    path = urllib.parse.unquote(path.split("?")[0])
+        raw = event["requestContext"]["http"].get("path", raw)
+    path = urllib.parse.unquote(raw.split("?")[0])
     # AWS Emulator publica la Function URL bajo /_aws/lambda-url/<id>/...
     marker = "/_aws/lambda-url/"
     if marker in path:
@@ -122,6 +247,16 @@ def _path_of(event):
     while "//" in path:
         path = path.replace("//", "/")
     return path
+
+
+def _query_of(event):
+    raw = event.get("rawQueryString")
+    if isinstance(raw, str) and raw:
+        return {k: v[-1] for k, v in urllib.parse.parse_qs(raw).items()}
+    qs = event.get("queryStringParameters")
+    if isinstance(qs, dict):
+        return {str(k): str(v) for k, v in qs.items() if v is not None}
+    return {}
 
 
 def _route(path, snapshot):
@@ -183,6 +318,7 @@ def _route(path, snapshot):
 def handler(event, context):
     try:
         path = _path_of(event)
+        query = _query_of(event)
         # El panel no necesita snapshot: si S3 falla, su JavaScript mostrará
         # el error al pedir /municipios.
         if path in ("/", ""):
@@ -193,6 +329,15 @@ def handler(event, context):
                     500,
                     f"<h1>No se pudo cargar el panel</h1><p>{exc}</p>",
                 )
+
+        # Búsqueda y predicción externa: no dependen del snapshot.
+        if path == "/buscar":
+            q = str(query.get("q") or "").strip()
+            if len(q) < 2:
+                return _json_response(422, {"detail": "q debe tener al menos 2 caracteres"})
+            return _buscar(q)
+        if path == "/prediccion-externa":
+            return _prediccion_externa(query)
 
         try:
             snapshot = _load_snapshot()

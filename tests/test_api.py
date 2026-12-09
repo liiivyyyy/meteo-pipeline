@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.api.main import create_app
 from src.api.snapshot_store import SnapshotStore, SnapshotUnavailable
+from src.http import HttpError
 from src.models import PrediccionDia, Snapshot
 from src.municipios import MUNICIPIOS
 
@@ -123,3 +124,174 @@ def test_openapi_enlaza_al_panel():
     descripcion = app.openapi()["info"]["description"]
     assert "Panel visual" in descripcion
     assert "(/)" in descripcion
+
+
+GEOCODING_PAYLOAD = {
+    "results": [
+        {
+            "id": 2,
+            "name": "Toledo",
+            "latitude": 41.6,
+            "longitude": -83.6,
+            "country_code": "US",
+            "country": "United States",
+            "admin1": "Ohio",
+            "admin2": "Lucas",
+            "population": 270_000,
+        },
+        {
+            "id": 1,
+            "name": "Toledo",
+            "latitude": 39.8581,
+            "longitude": -4.0226,
+            "country_code": "ES",
+            "country": "Spain",
+            "admin1": "Castilla-La Mancha",
+            "admin2": "Toledo",
+            "population": 85_000,
+        },
+    ]
+}
+
+
+def test_buscar_prioriza_espana_y_mapea_provincia(monkeypatch):
+    def fake_get_json(url, **kwargs):
+        assert "geocoding-api.open-meteo.com" in url
+        assert kwargs["params"]["name"] == "toledo"
+        return GEOCODING_PAYLOAD
+
+    monkeypatch.setattr("src.api.external.get_json", fake_get_json)
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    response = client.get("/buscar", params={"q": "toledo"})
+
+    assert response.status_code == 200
+    resultados = response.json()["resultados"]
+    assert [r["id"] for r in resultados] == ["ext-1", "ext-2"]
+    assert resultados[0]["provincia"] == "Toledo, Castilla-La Mancha"
+    assert resultados[0]["pais"] == "España"
+    assert resultados[1]["pais"] == "United States"
+
+
+def test_buscar_sin_resultados(monkeypatch):
+    monkeypatch.setattr("src.api.external.get_json", lambda *_a, **_k: {})
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    response = client.get("/buscar", params={"q": "inexistente"})
+
+    assert response.status_code == 200
+    assert response.json()["resultados"] == []
+
+
+def test_buscar_valida_query(monkeypatch):
+    monkeypatch.setattr(
+        "src.api.external.get_json",
+        lambda *_a, **_k: pytest.fail("no debería llamarse"),
+    )
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    assert client.get("/buscar", params={"q": "a"}).status_code == 422
+    assert client.get("/buscar").status_code == 422
+
+
+def test_buscar_propaga_error_de_open_meteo(monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise HttpError("timeout")
+
+    monkeypatch.setattr("src.api.external.get_json", boom)
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    response = client.get("/buscar", params={"q": "toledo"})
+
+    assert response.status_code == 502
+    assert "Open-Meteo" in response.json()["detail"]
+
+
+FORECAST_PAYLOAD = {
+    "daily": {
+        "time": ["2026-12-09", "2026-12-10"],
+        "temperature_2m_max": [12.4, 13.1],
+        "temperature_2m_min": [2.2, 3.0],
+        "precipitation_probability_max": [23.6, None],
+        "wind_speed_10m_max": [18.5, 9.0],
+        "weather_code": [95, 0],
+    }
+}
+
+
+def test_prediccion_externa_mapea_dias(monkeypatch):
+    def fake_get_json(url, **kwargs):
+        assert "api.open-meteo.com" in url
+        assert kwargs["params"]["latitude"] == 39.8581
+        assert kwargs["params"]["longitude"] == -4.0226
+        return FORECAST_PAYLOAD
+
+    monkeypatch.setattr("src.api.external.get_json", fake_get_json)
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    response = client.get(
+        "/prediccion-externa",
+        params={
+            "id": "ext-1",
+            "lat": 39.8581,
+            "lon": -4.0226,
+            "nombre": "Toledo",
+            "provincia": "Toledo, Castilla-La Mancha",
+            "pais": "España",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["fuente"] == "open-meteo (en vivo)"
+    assert body["municipio"]["id"] == "ext-1"
+    assert body["municipio"]["nombre"] == "Toledo"
+    assert [dia["fecha"] for dia in body["dias"]] == ["2026-12-09", "2026-12-10"]
+    assert body["dias"][0]["descripcion"] == "Tormenta"
+    assert body["dias"][0]["prob_precipitacion"] == 24
+    assert body["dias"][1]["prob_precipitacion"] is None
+
+
+def test_prediccion_externa_valida_coordenadas(monkeypatch):
+    monkeypatch.setattr(
+        "src.api.external.get_json",
+        lambda *_a, **_k: pytest.fail("no debería llamarse"),
+    )
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    response = client.get(
+        "/prediccion-externa",
+        params={"id": "ext-1", "lat": 999, "lon": 0, "nombre": "X"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_prediccion_externa_datos_invalidos_devuelve_502(monkeypatch):
+    monkeypatch.setattr(
+        "src.api.external.get_json",
+        lambda *_a, **_k: {
+            "daily": {
+                "time": ["no-es-una-fecha"],
+                "temperature_2m_max": [12],
+                "temperature_2m_min": [1],
+            }
+        },
+    )
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+
+    response = client.get(
+        "/prediccion-externa",
+        params={"id": "ext-1", "lat": 39.8, "lon": -4.0, "nombre": "Toledo"},
+    )
+
+    assert response.status_code == 502
+
+
+def test_openapi_documenta_endpoints_externos():
+    app = create_app(store=SnapshotStore(loader=lambda: build_snapshot(), ttl=0))
+
+    paths = app.openapi()["paths"]
+    assert "/buscar" in paths
+    assert "/prediccion-externa" in paths
+    assert "502" in paths["/buscar"]["get"]["responses"]

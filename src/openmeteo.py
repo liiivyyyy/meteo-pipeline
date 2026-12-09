@@ -9,41 +9,14 @@ import requests
 from src.http import DEFAULT_BACKOFF, DEFAULT_RETRIES, DEFAULT_TIMEOUT, get_json
 from src.models import Municipio, PrediccionDia
 from src.municipios import COORDENADAS
+from src.weather_codes import describe_weather_code
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 MUNICIPIO_PAUSE_SECONDS = 0.25
 
-WMO_DESCRIPTIONS = {
-    0: "Despejado",
-    1: "Mayormente despejado",
-    2: "Parcialmente nuboso",
-    3: "Nublado",
-    45: "Niebla",
-    48: "Niebla con escarcha",
-    51: "Llovizna ligera",
-    53: "Llovizna moderada",
-    55: "Llovizna densa",
-    61: "Lluvia ligera",
-    63: "Lluvia moderada",
-    65: "Lluvia fuerte",
-    71: "Nieve ligera",
-    73: "Nieve moderada",
-    75: "Nieve fuerte",
-    80: "Chubascos ligeros",
-    81: "Chubascos moderados",
-    82: "Chubascos violentos",
-    95: "Tormenta",
-    96: "Tormenta con granizo",
-    99: "Tormenta fuerte con granizo",
-}
-
 
 class OpenMeteoError(RuntimeError):
     """Respuesta inválida de Open-Meteo."""
-
-
-def describe_weather_code(code: int | None) -> str | None:
-    return WMO_DESCRIPTIONS.get(code) if code is not None else None
 
 
 class OpenMeteoClient:
