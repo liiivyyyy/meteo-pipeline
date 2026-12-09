@@ -21,7 +21,8 @@ Actions usando OIDC (sin claves de AWS de larga duración).
 | API FastAPI + snapshot | ✅ probada |
 | Tests y lint | ✅ 24 tests, `ruff` limpio |
 | Workflows CI/CD | ✅ escritos |
-| Infraestructura AWS | 🟡 script listo, **pendiente de ejecutar en tu cuenta** |
+| Despliegue en AWS Emulator | ✅ probado (S3, IAM, SSM, Lambda, Function URL) |
+| Infraestructura AWS real | 🟡 script listo, **pendiente de ejecutar en tu cuenta** |
 | Demo grabada | ⬜ pendiente |
 
 La parte AWS no se puede dar por hecha hasta ejecutar
@@ -199,6 +200,24 @@ duplica.
 Guía completa, paso a paso y con verificación:
 **[`docs/aws-setup.md`](docs/aws-setup.md)**.
 
+### Probarlo sin cuenta de AWS
+
+El despliegue está verificado contra **AWS Emulator** en `https://127.0.0.1:9297`
+(presupuesto, S3, SSM, IAM, Lambda, Function URL y OIDC). Guía:
+**[`docs/emulator.md`](docs/emulator.md)**.
+
+```bash
+# con el emulador arrancado y sus variables de entorno exportadas
+EMULATOR=1 ./scripts/aws_setup.sh
+```
+
+El runtime Python del emulador es RustPython y no puede importar
+`pydantic-core`; por eso en el emulador se despliega un handler mínimo
+(`scripts/emulator/handler.py`) con el mismo contrato JSON. En AWS real se usa
+FastAPI + Mangum sin cambios.
+
+### AWS real
+
 Camino corto:
 
 ```bash
@@ -275,6 +294,7 @@ meteo-pipeline/
 ├── adr/                        # 5 decisiones técnicas
 ├── docs/
 │   ├── aws-setup.md            # guía de AWS paso a paso
+│   ├── emulator.md             # prueba del despliegue en AWS Emulator
 │   └── sql.md                  # índice + EXPLAIN ANALYZE
 ├── infra/
 │   ├── budgets/                # budget + notificación
@@ -282,6 +302,8 @@ meteo-pipeline/
 ├── scripts/
 │   ├── local_up.sh             # postgres + migraciones
 │   ├── build_lambda.sh         # ZIP cp312/x86_64 reproducible
+│   ├── build_lambda_emulator.sh# ZIP mínimo para AWS Emulator
+│   ├── emulator/handler.py     # handler compatible con RustPython
 │   ├── aws_setup.sh            # aprovisiona AWS
 │   ├── aws_teardown.sh         # destruye AWS
 │   ├── github_setup.sh         # secretos/variables con gh
@@ -360,6 +382,7 @@ parciales."*
 - [x] Esquema, upsert idempotente, vista e informe con `JOIN`.
 - [x] API FastAPI con `openapi.json` y 404 documentado.
 - [x] 5 ADRs y guía de AWS.
+- [x] Despliegue verificado en AWS Emulator: bucket privado, IAM, SSM, Lambda y Function URL.
 - [ ] Repositorio público con ≥ 20 commits.
 - [ ] `ci.yml` en verde en GitHub (incluye gitleaks).
 - [ ] Bucket S3 privado verificado (`IsPublic: false`).

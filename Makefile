@@ -1,4 +1,4 @@
-.PHONY: help setup up down reset migrate test lint ingest api report openapi lambda aws-setup aws-teardown clean
+.PHONY: help setup up down reset migrate test lint ingest api report openapi lambda lambda-emulator aws-setup aws-teardown clean
 
 SYSTEM_PYTHON ?= python3
 VENV_PY := $(wildcard .venv/bin/python)
@@ -46,6 +46,9 @@ openapi: ## Regenera openapi.json desde la app
 
 lambda: ## Empaqueta build/lambda.zip para AWS Lambda
 	./scripts/build_lambda.sh
+
+lambda-emulator: ## Empaqueta el handler mínimo para AWS Emulator
+	./scripts/build_lambda_emulator.sh
 
 aws-setup: ## Crea los recursos AWS (requiere AWS CLI configurado)
 	./scripts/aws_setup.sh
