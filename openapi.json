@@ -103,7 +103,7 @@
           "externos"
         ],
         "summary": "Buscar",
-        "description": "Busca municipios fuera del snapshot (geocodificación Open-Meteo).",
+        "description": "Busca municipios de España fuera del snapshot (AEMET si hay clave; si no, Open-Meteo).",
         "operationId": "buscar_buscar_get",
         "parameters": [
           {
@@ -114,10 +114,10 @@
               "type": "string",
               "minLength": 2,
               "maxLength": 80,
-              "description": "Nombre del municipio a buscar",
+              "description": "Nombre del municipio español a buscar",
               "title": "Q"
             },
-            "description": "Nombre del municipio a buscar"
+            "description": "Nombre del municipio español a buscar"
           }
         ],
         "responses": {
@@ -132,7 +132,7 @@
             }
           },
           "502": {
-            "description": "Open-Meteo no disponible"
+            "description": "Servicio de búsqueda no disponible"
           },
           "422": {
             "description": "Validation Error",
@@ -423,7 +423,7 @@
             "type": "string",
             "maxLength": 120,
             "title": "Pais",
-            "default": ""
+            "default": "España"
           },
           "latitud": {
             "type": "number",

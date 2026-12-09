@@ -12,6 +12,7 @@ from src.models import PrediccionDia
 
 BASE_URL = "https://opendata.aemet.es/opendata/api"
 DIARIA_URL = BASE_URL + "/prediccion/especifica/municipio/diaria/{municipio_id}"
+MUNICIPIOS_URL = BASE_URL + "/maestro/municipios"
 MUNICIPIO_PAUSE_SECONDS = 0.6  # AEMET limita a ~50 peticiones/minuto
 
 
@@ -84,6 +85,31 @@ class AemetClient:
 
     def fetch_prediccion(self, municipio_id: str) -> list[PrediccionDia]:
         return parse_prediccion(municipio_id, self.fetch_raw(municipio_id))
+
+    def fetch_municipios(self) -> list[dict[str, Any]]:
+        """Descarga el maestro de municipios de AEMET."""
+        envelope = self._get(MUNICIPIOS_URL)
+        if not isinstance(envelope, dict):
+            raise AemetError(f"Respuesta inesperada del maestro de municipios: {envelope!r}")
+
+        estado = envelope.get("estado")
+        if estado != 200:
+            raise AemetError(
+                f"AEMET devolvió estado {estado!r} al listar municipios: "
+                f"{envelope.get('descripcion', 'sin descripción')}"
+            )
+
+        datos_url = envelope.get("datos")
+        if not isinstance(datos_url, str) or not datos_url.startswith("http"):
+            raise AemetError("AEMET no devolvió una URL válida para el maestro de municipios")
+
+        payload = self._get(datos_url)
+        if isinstance(payload, str) and payload.startswith("http"):
+            payload = self._get(payload)
+
+        if not isinstance(payload, list):
+            raise AemetError("El maestro de municipios de AEMET no devolvió una lista")
+        return [item for item in payload if isinstance(item, dict)]
 
 
 def _to_float(value: Any) -> float | None:

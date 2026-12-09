@@ -127,7 +127,7 @@ Sin `DATABASE_URL`, los tests de integración se saltan; el resto corre igual.
 | `GET` | `/` | Panel visual HTML: buscador y vista de municipios |
 | `GET` | `/municipios` | Municipios cargados en el último snapshot |
 | `GET` | `/prediccion/{municipio_id}` | Próximos 7 días. `404` si no existe |
-| `GET` | `/buscar?q=...` | Busca municipios externos (Open-Meteo geocoding) |
+| `GET` | `/buscar?q=...` | Busca municipios de España (AEMET si hay clave; si no, Open-Meteo) |
 | `GET` | `/prediccion-externa` | Predicción en vivo por coordenadas (Open-Meteo) |
 | `GET` | `/health` | Estado del snapshot y de la configuración |
 | `GET` | `/docs` | Swagger UI (enlaza al panel visual) |

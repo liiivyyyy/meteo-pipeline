@@ -161,23 +161,23 @@ def create_app(*, store: SnapshotStore | None = None) -> FastAPI:
     @app.get(
         "/buscar",
         response_model=BusquedaResponse,
-        responses={502: {"description": "Open-Meteo no disponible"}},
+        responses={502: {"description": "Servicio de búsqueda no disponible"}},
         tags=["externos"],
     )
     def buscar(
         q: str = Query(
             min_length=2,
             max_length=80,
-            description="Nombre del municipio a buscar",
+            description="Nombre del municipio español a buscar",
         ),
     ) -> BusquedaResponse:
-        """Busca municipios fuera del snapshot (geocodificación Open-Meteo)."""
+        """Busca municipios de España fuera del snapshot (AEMET si hay clave; si no, Open-Meteo)."""
         try:
             return BusquedaResponse(resultados=buscar_municipios(q))
         except ExternalApiError as exc:
             raise HTTPException(
                 status_code=502,
-                detail=f"No se pudo buscar en Open-Meteo: {exc}",
+                detail=f"No se pudo buscar el municipio: {exc}",
             ) from exc
 
     @app.get(

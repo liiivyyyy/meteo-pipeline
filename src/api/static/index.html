@@ -348,7 +348,7 @@
         <input id="buscar" type="search" placeholder="Madrid, Toledo, Barcelona…" autocomplete="off" spellcheck="false">
         <span id="contador" class="muted"></span>
       </div>
-      <p class="hint">Los municipios del snapshot se filtran al instante; el resto se busca en vivo con Open-Meteo.</p>
+      <p class="hint">Los municipios del snapshot se filtran al instante; el resto se busca en municipios de España (AEMET si hay clave, o Open-Meteo).</p>
       <div id="resultados" class="chips" role="list" aria-label="Resultados de búsqueda"></div>
     </section>
 
@@ -673,57 +673,53 @@
         renderDashboard();
       }
 
-      function ordenarExterno(item) {
-        return [item.country_code === "ES" ? 0 : 1, -(item.population || 0)];
-      }
-
       async function buscarExternoDirecto(q) {
         const url = GEOCODING_URL + "?" + new URLSearchParams({
-          name: q, count: "8", language: "es", format: "json",
+          name: q, count: "8", language: "es", format: "json", countryCode: "ES",
         }).toString();
         const payload = await fetchJSONPublic(url);
         const resultados = Array.isArray(payload.results) ? payload.results.slice() : [];
-        resultados.sort((a, b) => {
-          const [ea, pa] = ordenarExterno(a);
-          const [eb, pb] = ordenarExterno(b);
-          return ea !== eb ? ea - eb : pa - pb;
-        });
-        return resultados.map((item) => {
-          const lat = item.latitude;
-          const lon = item.longitude;
-          const admin2 = (item.admin2 || "").trim();
-          const admin1 = (item.admin1 || "").trim();
-          const provincia = admin2 && admin1 && admin2.toLowerCase() !== admin1.toLowerCase()
-            ? admin2 + ", " + admin1
-            : (admin2 || admin1 || (item.country || ""));
-          return {
-            id: "ext-" + (item.id != null ? item.id : (lat.toFixed(4) + "," + lon.toFixed(4))),
-            nombre: item.name,
-            provincia,
-            pais: item.country_code === "ES" ? "España" : (item.country || ""),
-            latitud: lat,
-            longitud: lon,
-          };
-        }).filter((m) => m.nombre && typeof m.latitud === "number" && typeof m.longitud === "number");
+        return resultados
+          .filter((item) => item.country_code === "ES")
+          .sort((a, b) => (b.population || 0) - (a.population || 0))
+          .map((item) => {
+            const lat = item.latitude;
+            const lon = item.longitude;
+            const admin2 = (item.admin2 || "").trim();
+            const admin1 = (item.admin1 || "").trim();
+            const provincia = admin2 && admin1 && admin2.toLowerCase() !== admin1.toLowerCase()
+              ? admin2 + ", " + admin1
+              : (admin2 || admin1 || "España");
+            return {
+              id: "ext-" + (item.id != null ? item.id : (lat.toFixed(4) + "," + lon.toFixed(4))),
+              nombre: item.name,
+              provincia,
+              pais: "España",
+              latitud: lat,
+              longitud: lon,
+            };
+          })
+          .filter((m) => m.nombre && typeof m.latitud === "number" && typeof m.longitud === "number");
       }
 
       async function buscarExterno(q) {
-        let errorDirecto = null;
-        try {
-          return await buscarExternoDirecto(q);
-        } catch (err) {
-          errorDirecto = err;
-        }
-        // Fallback al backend (funciona en AWS real; puede fallar en el emulador).
+        // Preferimos el backend: usa AEMET si hay clave y, si no, Open-Meteo (solo España).
+        let errorBackend = null;
         try {
           const body = await fetchJSON("buscar?q=" + encodeURIComponent(q));
           return Array.isArray(body.resultados) ? body.resultados : [];
-        } catch (errBackend) {
-          const msg = errBackend && errBackend.message ? errBackend.message : String(errBackend);
+        } catch (err) {
+          errorBackend = err;
+        }
+        // Fallback directo desde el navegador (solo España), útil si el backend no tiene salida.
+        try {
+          return await buscarExternoDirecto(q);
+        } catch (errDirecto) {
+          const msg = errorBackend && errorBackend.message ? errorBackend.message : String(errorBackend);
           if (msg.includes("no service this emulator serves")) {
-            throw new Error("la API del emulador no tiene salida a Internet. Recarga la página (Ctrl+F5) para usar la búsqueda directa desde el navegador.");
+            throw new Error("el backend no tiene salida a Internet y la búsqueda directa también falló: " + errDirecto.message);
           }
-          throw errorDirecto || errBackend;
+          throw errorBackend || errDirecto;
         }
       }
 

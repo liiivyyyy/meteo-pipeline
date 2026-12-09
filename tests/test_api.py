@@ -154,12 +154,14 @@ GEOCODING_PAYLOAD = {
 }
 
 
-def test_buscar_prioriza_espana_y_mapea_provincia(monkeypatch):
+def test_buscar_solo_espana_sin_clave_usa_openmeteo(monkeypatch):
     def fake_get_json(url, **kwargs):
         assert "geocoding-api.open-meteo.com" in url
         assert kwargs["params"]["name"] == "toledo"
+        assert kwargs["params"]["countryCode"] == "ES"
         return GEOCODING_PAYLOAD
 
+    monkeypatch.setattr("src.api.external.get_aemet_api_key", lambda: None)
     monkeypatch.setattr("src.api.external.get_json", fake_get_json)
     client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
 
@@ -167,13 +169,14 @@ def test_buscar_prioriza_espana_y_mapea_provincia(monkeypatch):
 
     assert response.status_code == 200
     resultados = response.json()["resultados"]
-    assert [r["id"] for r in resultados] == ["ext-1", "ext-2"]
+    # Solo España: el resultado de US se descarta.
+    assert [r["id"] for r in resultados] == ["ext-1"]
     assert resultados[0]["provincia"] == "Toledo, Castilla-La Mancha"
     assert resultados[0]["pais"] == "España"
-    assert resultados[1]["pais"] == "United States"
 
 
 def test_buscar_sin_resultados(monkeypatch):
+    monkeypatch.setattr("src.api.external.get_aemet_api_key", lambda: None)
     monkeypatch.setattr("src.api.external.get_json", lambda *_a, **_k: {})
     client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
 
@@ -188,23 +191,114 @@ def test_buscar_valida_query(monkeypatch):
         "src.api.external.get_json",
         lambda *_a, **_k: pytest.fail("no debería llamarse"),
     )
+    monkeypatch.setattr("src.api.external.get_aemet_api_key", lambda: None)
     client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
 
     assert client.get("/buscar", params={"q": "a"}).status_code == 422
     assert client.get("/buscar").status_code == 422
 
 
-def test_buscar_propaga_error_de_open_meteo(monkeypatch):
+def test_buscar_propaga_error_de_busqueda(monkeypatch):
     def boom(*_args, **_kwargs):
         raise HttpError("timeout")
 
+    monkeypatch.setattr("src.api.external.get_aemet_api_key", lambda: None)
     monkeypatch.setattr("src.api.external.get_json", boom)
     client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
 
     response = client.get("/buscar", params={"q": "toledo"})
 
     assert response.status_code == 502
-    assert "Open-Meteo" in response.json()["detail"]
+    assert "No se pudo buscar" in response.json()["detail"]
+
+
+AEMET_MAESTRO = [
+    {
+        "id": "id28079",
+        "nombre": "Madrid",
+        "latitud": "40º24'59.000000\"",
+        "latitud_dec": "40.4165000",
+        "longitud": "03º42'09.000000\"",
+        "longitud_dec": "-3.7025600",
+        "provincia": "Madrid",
+    },
+    {
+        "id": "id28080",
+        "nombre": "Majadahonda",
+        "latitud_dec": "40.4735",
+        "longitud_dec": "-3.8718",
+        "provincia": "Madrid",
+    },
+    {
+        "id": "id41091",
+        "nombre": "Sevilla",
+        "latitud_dec": "37.3828",
+        "longitud_dec": "-5.9732",
+        "provincia": "Sevilla",
+    },
+]
+
+
+def test_buscar_con_clave_usa_aemet(monkeypatch):
+    import src.api.external as external
+
+    external._MAESTRO_CACHE.update({"at": 0.0, "items": []})
+    monkeypatch.setattr("src.api.external.get_aemet_api_key", lambda: "fake-key")
+
+    class FakeAemet:
+        def __init__(self, *a, **k):
+            self.key = a[0] if a else k.get("api_key")
+
+        def fetch_municipios(self):
+            assert self.key == "fake-key"
+            return AEMET_MAESTRO
+
+    monkeypatch.setattr("src.api.external.AemetClient", FakeAemet)
+    monkeypatch.setattr(
+        "src.api.external.get_json",
+        lambda *_a, **_k: pytest.fail("no debe usar Open-Meteo si AEMET funciona"),
+    )
+
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+    response = client.get("/buscar", params={"q": "ma"})
+
+    assert response.status_code == 200
+    resultados = response.json()["resultados"]
+    assert [r["nombre"] for r in resultados] == ["Madrid", "Majadahonda"]
+    assert resultados[0]["id"] == "ext-28079"
+    assert resultados[0]["pais"] == "España"
+    assert resultados[0]["provincia"] == "Madrid"
+
+
+def test_buscar_con_clave_fallback_a_openmeteo_si_aemet_falla(monkeypatch):
+    import src.api.external as external
+
+    external._MAESTRO_CACHE.update({"at": 0.0, "items": []})
+    monkeypatch.setattr("src.api.external.get_aemet_api_key", lambda: "fake-key")
+
+    class FakeAemet:
+        def __init__(self, *a, **k):
+            pass
+
+        def fetch_municipios(self):
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr("src.api.external.AemetClient", FakeAemet)
+
+    def fake_get_json(url, **kwargs):
+        assert "geocoding-api.open-meteo.com" in url
+        assert kwargs["params"]["countryCode"] == "ES"
+        return GEOCODING_PAYLOAD
+
+    monkeypatch.setattr("src.api.external.get_json", fake_get_json)
+
+    client = TestClient(create_app(store=SnapshotStore(loader=lambda: build_snapshot())))
+    response = client.get("/buscar", params={"q": "toledo"})
+
+    assert response.status_code == 200
+    resultados = response.json()["resultados"]
+    assert [r["id"] for r in resultados] == ["ext-1"]
+    assert resultados[0]["pais"] == "España"
 
 
 FORECAST_PAYLOAD = {

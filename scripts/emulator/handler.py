@@ -20,8 +20,10 @@ from datetime import UTC, datetime
 CACHE_TTL_SECONDS = 60
 _CACHE = {"at": 0.0, "key": None, "snapshot": None}
 _HTML = {"body": None}
+_AEMET_MAESTRO = {"at": 0.0, "items": []}
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+AEMET_MAESTRO_URL = "https://opendata.aemet.es/opendata/api/maestro/municipios"
 WMO = {
     0: "Despejado", 1: "Mayormente despejado", 2: "Parcialmente nuboso", 3: "Nublado",
     45: "Niebla", 48: "Niebla con escarcha", 51: "Llovizna ligera", 53: "Llovizna moderada",
@@ -121,30 +123,129 @@ def _dia(prediccion):
     }
 
 
-def _http_json(url, params):
+def _http_json(url, params=None, headers=None):
+    params = params or {}
     query = urllib.parse.urlencode(params)
-    request = urllib.request.Request(
-        f"{url}?{query}",
-        headers={"User-Agent": "meteo-pipeline-emulator/1.0", "Accept": "application/json"},
+    full = url if not query else (url + ("&" if "?" in url else "?") + query)
+    req = urllib.request.Request(
+        full,
+        headers={"User-Agent": "meteo-pipeline-emulator/1.0", "Accept": "application/json", **(headers or {})},
     )
-    # El emulador puede inyectar proxies; las llamadas a Open-Meteo deben ir a
+    # El emulador puede inyectar proxies; las llamadas externas deben ir a
     # Internet, no al endpoint del emulador.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(request, timeout=10) as response:
+    with opener.open(req, timeout=10) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def _buscar(q):
-    try:
-        payload = _http_json(
-            GEOCODING_URL,
-            {"name": q, "count": 8, "language": "es", "format": "json"},
-        )
-    except Exception as exc:
-        return _json_response(502, {"detail": f"No se pudo buscar en Open-Meteo: {exc}"})
+def _norm(value):
+    import re as _re
+    import unicodedata
 
+    value = unicodedata.normalize("NFD", value or "")
+    value = "".join(ch for ch in value if unicodedata.category(ch) != "Mn")
+    return _re.sub(r"\s+", " ", value).strip().lower()
+
+
+def _parse_latlon(value):
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        return float(raw.replace(",", "."))
+    except ValueError:
+        pass
+    import re as _re
+    m = _re.match(r"^\s*(\d+)[º°]\s*(\d+)['’]\s*([\d.,]+)[\"”]?\s*([NSEWO])?\s*$", raw, _re.IGNORECASE)
+    if not m:
+        return None
+    deg, minutes, seconds, hemi = m.groups()
+    val = float(deg) + float(minutes) / 60 + float(seconds.replace(",", ".")) / 3600
+    if (hemi or "").upper() in ("S", "O", "W"):
+        val = -val
+    return val
+
+
+def _aemet_key():
+    key = (os.environ.get("AEMET_API_KEY") or "").strip()
+    if key:
+        return key
+    param = os.environ.get("AEMET_PARAM_NAME")
+    if not param:
+        return None
+    try:
+        import boto3
+        client = boto3.client("ssm")
+        resp = client.get_parameter(Name=param, WithDecryption=True)
+        return resp["Parameter"]["Value"]
+    except Exception:
+        return None
+
+
+def _buscar_aemet(q, api_key):
+    now = time.time()
+    if not _AEMET_MAESTRO["items"] or now - _AEMET_MAESTRO["at"] > 6 * 3600:
+        envelope = _http_json(AEMET_MAESTRO_URL, {}, headers={"api_key": api_key, "Accept": "application/json"})
+        if not isinstance(envelope, dict) or envelope.get("estado") != 200:
+            raise RuntimeError(f"AEMET estado={envelope.get('estado') if isinstance(envelope, dict) else envelope!r}")
+        datos_url = envelope.get("datos")
+        if not isinstance(datos_url, str) or not datos_url.startswith("http"):
+            raise RuntimeError("AEMET no devolvió URL de datos")
+        payload = _http_json(datos_url, {})
+        if not isinstance(payload, list):
+            raise RuntimeError("maestro AEMET no es lista")
+        _AEMET_MAESTRO["items"] = [x for x in payload if isinstance(x, dict)]
+        _AEMET_MAESTRO["at"] = now
+
+    nq = _norm(q)
+    scored = []
+    vistos = set()
+    for item in _AEMET_MAESTRO["items"]:
+        nombre = str(item.get("nombre") or "").strip()
+        if not nombre:
+            continue
+        nn = _norm(nombre)
+        if nq not in nn:
+            continue
+        raw_id = str(item.get("id") or "").replace("id", "").strip()
+        import re as _re
+        m = _re.search(r"(\d{5})", raw_id)
+        mid = m.group(1) if m else (raw_id[-5:] if raw_id.isdigit() and len(raw_id) >= 5 else None)
+        lat = _parse_latlon(item.get("latitud_dec") or item.get("latitud"))
+        lon = _parse_latlon(item.get("longitud_dec") or item.get("longitud"))
+        if not mid or lat is None or lon is None or mid in vistos:
+            continue
+        if lon > 10:
+            lon = -lon
+        vistos.add(mid)
+        score = (0 if nn.startswith(nq) else 1) * 100 + abs(len(nn) - len(nq))
+        scored.append((score, nombre, {
+            "id": f"ext-{mid}",
+            "nombre": nombre,
+            "provincia": str(item.get("provincia") or "España"),
+            "pais": "España",
+            "latitud": lat,
+            "longitud": lon,
+        }))
+    scored.sort(key=lambda t: (t[0], t[1]))
+    return [m for _, _, m in scored[:8]]
+
+
+def _buscar_openmeteo(q):
+    payload = _http_json(
+        GEOCODING_URL,
+        {"name": q, "count": 12, "language": "es", "format": "json", "countryCode": "ES"},
+    )
     resultados = []
-    for item in payload.get("results") or []:
+    items = payload.get("results") or []
+    items = sorted(items, key=lambda it: -(it.get("population") or 0) if isinstance(it, dict) else 0)
+    for item in items:
+        if item.get("country_code") != "ES":
+            continue
         nombre = str(item.get("name") or "").strip()
         lat = item.get("latitude")
         lon = item.get("longitude")
@@ -152,22 +253,29 @@ def _buscar(q):
             continue
         admin2 = str(item.get("admin2") or "").strip()
         admin1 = str(item.get("admin1") or "").strip()
-        if admin2 and admin1 and admin2.lower() != admin1.lower():
-            provincia = f"{admin2}, {admin1}"
-        else:
-            provincia = admin2 or admin1 or str(item.get("country") or "").strip()
-        pais = "España" if item.get("country_code") == "ES" else str(item.get("country") or "").strip()
-        resultados.append(
-            {
-                "id": f"ext-{item.get('id', f'{lat:.4f},{lon:.4f}')}",
-                "nombre": nombre,
-                "provincia": provincia,
-                "pais": pais,
-                "latitud": float(lat),
-                "longitud": float(lon),
-            }
-        )
-    return _json_response(200, {"resultados": resultados})
+        provincia = f"{admin2}, {admin1}" if admin2 and admin1 and admin2.lower() != admin1.lower() else (admin2 or admin1 or "España")
+        resultados.append({
+            "id": f"ext-{item.get('id', f'{lat:.4f},{lon:.4f}')}",
+            "nombre": nombre, "provincia": provincia, "pais": "España",
+            "latitud": float(lat), "longitud": float(lon),
+        })
+        if len(resultados) >= 8:
+            break
+    return resultados
+
+
+def _buscar(q):
+    # Solo España. AEMET si hay clave; si no/falla, Open-Meteo (countryCode=ES).
+    api_key = _aemet_key()
+    if api_key:
+        try:
+            return _json_response(200, {"resultados": _buscar_aemet(q, api_key)})
+        except Exception:
+            pass
+    try:
+        return _json_response(200, {"resultados": _buscar_openmeteo(q)})
+    except Exception as exc:
+        return _json_response(502, {"detail": f"No se pudo buscar el municipio: {exc}"})
 
 
 def _prediccion_externa(query):
