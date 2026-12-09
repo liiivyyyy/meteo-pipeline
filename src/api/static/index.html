@@ -378,6 +378,16 @@
       const STORAGE_SELECTED = "meteo.selected";
       const STORAGE_THEME = "meteo.theme";
       const HOY = new Date().toISOString().slice(0, 10);
+      const WMO = {
+        0: "Despejado", 1: "Mayormente despejado", 2: "Parcialmente nuboso", 3: "Nublado",
+        45: "Niebla", 48: "Niebla con escarcha", 51: "Llovizna ligera", 53: "Llovizna moderada",
+        55: "Llovizna densa", 61: "Lluvia ligera", 63: "Lluvia moderada", 65: "Lluvia fuerte",
+        71: "Nieve ligera", 73: "Nieve moderada", 75: "Nieve fuerte", 80: "Chubascos ligeros",
+        81: "Chubascos moderados", 82: "Chubascos violentos", 95: "Tormenta",
+        96: "Tormenta con granizo", 99: "Tormenta fuerte con granizo",
+      };
+      const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
+      const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 
       const state = {
         municipios: [],
@@ -461,6 +471,12 @@
           } catch (_) { /* respuesta sin JSON */ }
           throw new Error(detail);
         }
+        return response.json();
+      }
+
+      async function fetchJSONPublic(url) {
+        const response = await fetch(url, { headers: { Accept: "application/json" } });
+        if (!response.ok) throw new Error("HTTP " + response.status);
         return response.json();
       }
 
@@ -657,6 +673,50 @@
         renderDashboard();
       }
 
+      function ordenarExterno(item) {
+        return [item.country_code === "ES" ? 0 : 1, -(item.population || 0)];
+      }
+
+      async function buscarExternoDirecto(q) {
+        const url = GEOCODING_URL + "?" + new URLSearchParams({
+          name: q, count: "8", language: "es", format: "json",
+        }).toString();
+        const payload = await fetchJSONPublic(url);
+        const resultados = Array.isArray(payload.results) ? payload.results.slice() : [];
+        resultados.sort((a, b) => {
+          const [ea, pa] = ordenarExterno(a);
+          const [eb, pb] = ordenarExterno(b);
+          return ea !== eb ? ea - eb : pa - pb;
+        });
+        return resultados.map((item) => {
+          const lat = item.latitude;
+          const lon = item.longitude;
+          const admin2 = (item.admin2 || "").trim();
+          const admin1 = (item.admin1 || "").trim();
+          const provincia = admin2 && admin1 && admin2.toLowerCase() !== admin1.toLowerCase()
+            ? admin2 + ", " + admin1
+            : (admin2 || admin1 || (item.country || ""));
+          return {
+            id: "ext-" + (item.id != null ? item.id : (lat.toFixed(4) + "," + lon.toFixed(4))),
+            nombre: item.name,
+            provincia,
+            pais: item.country_code === "ES" ? "España" : (item.country || ""),
+            latitud: lat,
+            longitud: lon,
+          };
+        }).filter((m) => m.nombre && typeof m.latitud === "number" && typeof m.longitud === "number");
+      }
+
+      async function buscarExterno(q) {
+        try {
+          return await buscarExternoDirecto(q);
+        } catch (_) {
+          // Fallback al backend (funciona en AWS real; puede fallar en el emulador).
+          const body = await fetchJSON("buscar?q=" + encodeURIComponent(q));
+          return Array.isArray(body.resultados) ? body.resultados : [];
+        }
+      }
+
       function programarBusquedaExterna() {
         if (temporizadorBusqueda) clearTimeout(temporizadorBusqueda);
 
@@ -676,9 +736,9 @@
 
         temporizadorBusqueda = setTimeout(async () => {
           try {
-            const body = await fetchJSON("buscar?q=" + encodeURIComponent(q));
+            const externos = await buscarExterno(q);
             if (secuencia !== state.secuenciaBusqueda) return;
-            state.externos = Array.isArray(body.resultados) ? body.resultados : [];
+            state.externos = externos;
           } catch (error) {
             if (secuencia !== state.secuenciaBusqueda) return;
             state.externos = [];
@@ -797,24 +857,60 @@
         return div;
       }
 
+      async function prediccionExternaDirecta(info) {
+        const params = new URLSearchParams({
+          latitude: String(info.latitud),
+          longitude: String(info.longitud),
+          daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,weather_code",
+          timezone: "Europe/Madrid",
+          forecast_days: "7",
+        });
+        const payload = await fetchJSONPublic(FORECAST_URL + "?" + params.toString());
+        const daily = payload.daily || {};
+        const fechas = Array.isArray(daily.time) ? daily.time : [];
+        const dias = fechas.map((fecha, i) => {
+          const code = (daily.weather_code || [])[i];
+          const prob = (daily.precipitation_probability_max || [])[i];
+          return {
+            fecha,
+            temp_max: (daily.temperature_2m_max || [])[i] ?? null,
+            temp_min: (daily.temperature_2m_min || [])[i] ?? null,
+            prob_precipitacion: typeof prob === "number" ? Math.round(prob) : null,
+            humedad_media: null,
+            viento_kmh: (daily.wind_speed_10m_max || [])[i] ?? null,
+            descripcion: code == null ? null : (WMO[code] || null),
+          };
+        });
+        return {
+          generado_en: new Date().toISOString(),
+          fuente: "open-meteo (en vivo)",
+          municipio: info,
+          dias,
+        };
+      }
+
+      async function cargarPrediccionExterna(info) {
+        try {
+          return await prediccionExternaDirecta(info);
+        } catch (_) {
+          const params = new URLSearchParams({
+            id: info.id,
+            lat: String(info.latitud),
+            lon: String(info.longitud),
+            nombre: info.nombre,
+            provincia: info.provincia || "",
+            pais: info.pais || "",
+          });
+          return await fetchJSON("prediccion-externa?" + params.toString());
+        }
+      }
+
       async function cargarPrediccion(info) {
         if (state.cache.has(info.id)) return;
         try {
-          let path;
-          if (info.tipo === "externo") {
-            const params = new URLSearchParams({
-              id: info.id,
-              lat: String(info.latitud),
-              lon: String(info.longitud),
-              nombre: info.nombre,
-              provincia: info.provincia || "",
-              pais: info.pais || "",
-            });
-            path = "prediccion-externa?" + params.toString();
-          } else {
-            path = "prediccion/" + encodeURIComponent(info.id);
-          }
-          const data = await fetchJSON(path);
+          const data = info.tipo === "externo"
+            ? await cargarPrediccionExterna(info)
+            : await fetchJSON("prediccion/" + encodeURIComponent(info.id));
           state.cache.set(info.id, { data });
         } catch (error) {
           state.cache.set(info.id, { error: error.message });

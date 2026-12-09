@@ -127,7 +127,10 @@ def _http_json(url, params):
         f"{url}?{query}",
         headers={"User-Agent": "meteo-pipeline-emulator/1.0", "Accept": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=10) as response:
+    # El emulador puede inyectar proxies; las llamadas a Open-Meteo deben ir a
+    # Internet, no al endpoint del emulador.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=10) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
