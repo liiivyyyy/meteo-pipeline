@@ -27,6 +27,7 @@ fi
 : "${SSM_PARAM:=/meteo-pipeline/aemet-api-key}"
 : "${GITHUB_BRANCH:=main}"
 : "${SETUP_GITHUB:=0}"
+: "${EMULATOR:=0}"
 
 : "${BUDGET_EMAIL:?Define BUDGET_EMAIL en scripts/aws.env}"
 : "${GITHUB_OWNER:?Define GITHUB_OWNER en scripts/aws.env}"
@@ -190,7 +191,15 @@ sleep 10
 # 5. Lambda + Function URL
 ########################################
 echo "==> [6/8] Empaquetando y desplegando la Lambda"
-"$ROOT_DIR/scripts/build_lambda.sh"
+if [[ "$EMULATOR" == "1" ]]; then
+  "$ROOT_DIR/scripts/build_lambda_emulator.sh"
+  LAMBDA_HANDLER="handler.handler"
+  LAMBDA_ZIP="$ROOT_DIR/build/lambda-emulator.zip"
+else
+  "$ROOT_DIR/scripts/build_lambda.sh"
+  LAMBDA_HANDLER="src.api.lambda_handler.handler"
+  LAMBDA_ZIP="$ROOT_DIR/build/lambda.zip"
+fi
 
 LAMBDA_ENV="Variables={SNAPSHOT_BUCKET=$BUCKET,SNAPSHOT_PREFIX=$SNAPSHOT_PREFIX,AEMET_PARAM_NAME=$SSM_PARAM,APP_ENV=prod}"
 
@@ -198,12 +207,12 @@ if aws lambda get-function --function-name "$LAMBDA_NAME" >/dev/null 2>&1; then
   echo "    Actualizando código y configuración."
   aws lambda update-function-code \
     --function-name "$LAMBDA_NAME" \
-    --zip-file "fileb://$ROOT_DIR/build/lambda.zip" >/dev/null
+    --zip-file "fileb://$LAMBDA_ZIP" >/dev/null
   aws lambda wait function-updated --function-name "$LAMBDA_NAME"
   aws lambda update-function-configuration \
     --function-name "$LAMBDA_NAME" \
     --runtime python3.12 \
-    --handler src.api.lambda_handler.handler \
+    --handler "$LAMBDA_HANDLER" \
     --role "$LAMBDA_ROLE_ARN" \
     --timeout "$LAMBDA_TIMEOUT" \
     --memory-size "$LAMBDA_MEMORY_MB" \
@@ -214,9 +223,9 @@ else
   aws lambda create-function \
     --function-name "$LAMBDA_NAME" \
     --runtime python3.12 \
-    --handler src.api.lambda_handler.handler \
+    --handler "$LAMBDA_HANDLER" \
     --role "$LAMBDA_ROLE_ARN" \
-    --zip-file "fileb://$ROOT_DIR/build/lambda.zip" \
+    --zip-file "fileb://$LAMBDA_ZIP" \
     --timeout "$LAMBDA_TIMEOUT" \
     --memory-size "$LAMBDA_MEMORY_MB" \
     --environment "$LAMBDA_ENV" >/dev/null
@@ -227,14 +236,31 @@ if ! aws lambda get-function-url-config --function-name "$LAMBDA_NAME" >/dev/nul
   aws lambda create-function-url-config \
     --function-name "$LAMBDA_NAME" \
     --auth-type NONE >/dev/null
+fi
+
+# Una Function URL pública necesita DOS permisos: alcanzar la URL
+# (`lambda:InvokeFunctionUrl`) e invocar la función detrás (`lambda:InvokeFunction`).
+# AWS Emulator exige ambos de forma explícita; en AWS real el segundo es
+# inocuo porque la condición lo limita a peticiones que llegan por la URL.
+ensure_function_url_permission() {
+  local statement="$1" action="$2"
+  if aws lambda get-policy --function-name "$LAMBDA_NAME" \
+    --query Policy --output text 2>/dev/null | grep -q "$statement"; then
+    return
+  fi
   aws lambda add-permission \
     --function-name "$LAMBDA_NAME" \
-    --statement-id FunctionURLAllowPublicAccess \
-    --action lambda:InvokeFunctionUrl \
+    --statement-id "$statement" \
+    --action "$action" \
     --principal "*" \
     --function-url-auth-type NONE >/dev/null
-fi
+}
+
+ensure_function_url_permission FunctionURLAllowPublicAccess lambda:InvokeFunctionUrl
+ensure_function_url_permission FunctionURLAllowPublicInvoke lambda:InvokeFunction
+
 FUNCTION_URL="$(aws lambda get-function-url-config --function-name "$LAMBDA_NAME" --query FunctionUrl --output text)"
+FUNCTION_URL="${FUNCTION_URL%/}"
 
 ########################################
 # 6. OIDC de GitHub + roles efímeros
@@ -338,3 +364,12 @@ cat <<EOF
  Destruir todo: ./scripts/aws_teardown.sh
 ============================================================
 EOF
+
+if [[ "$EMULATOR" == "1" ]]; then
+  cat <<'EOF'
+
+ Modo AWS Emulator: se ha desplegado el handler mínimo (handler.handler).
+ El ZIP de producción (FastAPI + Mangum) se usa solo contra AWS real.
+ Guía: docs/emulator.md
+EOF
+fi

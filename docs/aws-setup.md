@@ -7,6 +7,11 @@ pieza (y para la entrevista).
 > **Coste objetivo: 0 €.** Solo se usan servicios con capa gratuita permanente
 > o consumo mínimo: S3, Lambda, CloudWatch Logs, SSM Parameter Store y Budgets.
 > No hay EC2, RDS, NAT Gateway ni API Gateway.
+>
+> ¿Aún no tienes cuenta de AWS? Todo el aprovisionamiento se puede ensayar en
+> **AWS Emulator** sin credenciales reales: ver [`docs/emulator.md`](emulator.md).
+> La Lambda del emulador usa un handler mínimo porque su runtime (RustPython) no
+> carga `pydantic-core`; en AWS real se despliega el handler de FastAPI.
 
 ---
 
@@ -235,6 +240,16 @@ aws lambda add-permission \
   --function-name meteo-pipeline-api \
   --statement-id FunctionURLAllowPublicAccess \
   --action lambda:InvokeFunctionUrl \
+  --principal "*" \
+  --function-url-auth-type NONE
+
+# El segundo permiso es el de la invocación que hay DETRÁS de la URL. La
+# condición lo limita a peticiones que llegan por la Function URL, así que no
+# permite invocar la función directamente por API.
+aws lambda add-permission \
+  --function-name meteo-pipeline-api \
+  --statement-id FunctionURLAllowPublicInvoke \
+  --action lambda:InvokeFunction \
   --principal "*" \
   --function-url-auth-type NONE
 ```
