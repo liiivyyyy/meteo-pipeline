@@ -12,6 +12,9 @@ ignore = ["E501"]
 "tests/*" = ["B011"]
 
 [tool.pytest.ini_options]
+# Añade la raíz del repositorio a sys.path para que `pytest` (sin `python -m`)
+# pueda importar el paquete `src`, igual que hace localmente `python -m pytest`.
+pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra"
 filterwarnings = ["error::DeprecationWarning"]
