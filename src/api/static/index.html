@@ -708,12 +708,22 @@
       }
 
       async function buscarExterno(q) {
+        let errorDirecto = null;
         try {
           return await buscarExternoDirecto(q);
-        } catch (_) {
-          // Fallback al backend (funciona en AWS real; puede fallar en el emulador).
+        } catch (err) {
+          errorDirecto = err;
+        }
+        // Fallback al backend (funciona en AWS real; puede fallar en el emulador).
+        try {
           const body = await fetchJSON("buscar?q=" + encodeURIComponent(q));
           return Array.isArray(body.resultados) ? body.resultados : [];
+        } catch (errBackend) {
+          const msg = errBackend && errBackend.message ? errBackend.message : String(errBackend);
+          if (msg.includes("no service this emulator serves")) {
+            throw new Error("la API del emulador no tiene salida a Internet. Recarga la página (Ctrl+F5) para usar la búsqueda directa desde el navegador.");
+          }
+          throw errorDirecto || errBackend;
         }
       }
 
@@ -890,9 +900,13 @@
       }
 
       async function cargarPrediccionExterna(info) {
+        let errorDirecto = null;
         try {
           return await prediccionExternaDirecta(info);
-        } catch (_) {
+        } catch (err) {
+          errorDirecto = err;
+        }
+        try {
           const params = new URLSearchParams({
             id: info.id,
             lat: String(info.latitud),
@@ -902,6 +916,12 @@
             pais: info.pais || "",
           });
           return await fetchJSON("prediccion-externa?" + params.toString());
+        } catch (errBackend) {
+          const msg = errBackend && errBackend.message ? errBackend.message : String(errBackend);
+          if (msg.includes("no service this emulator serves")) {
+            throw new Error("la API del emulador no tiene salida a Internet. Recarga la página (Ctrl+F5).");
+          }
+          throw errorDirecto || errBackend;
         }
       }
 
