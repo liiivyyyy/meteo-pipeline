@@ -138,7 +138,7 @@ def run(
     prefix = prefix or settings.snapshot_prefix
     snapshot_dir = snapshot_dir or settings.snapshot_dir
 
-    if dry_run and source == "aemet" and api_key is None:
+    if source == "aemet" and api_key is None:
         api_key = get_aemet_api_key(settings)
 
     logger.info("Ingesta source=%s dry_run=%s", source, dry_run)
